@@ -1,2 +1,14 @@
-SQLNET.OUTBOUND_CONNECT_TIMEOUT=60
-TCP.CONNECT_TIMEOUT=60
+# ODAT uses this folder as TNS_ADMIN (see odat.py, cx_Oracle.init_oracle_client)
+# ODAT must be run from the project root for this file to be loaded.
+
+# Connection timeouts (seconds). ORA-12170 is raised when one of them is reached.
+# TCP.CONNECT_TIMEOUT: max time to establish the TCP connection
+# SQLNET.OUTBOUND_CONNECT_TIMEOUT: max time for the whole connection (TCP + listener + authentication)
+SQLNET.OUTBOUND_CONNECT_TIMEOUT = 30
+TCP.CONNECT_TIMEOUT = 10
+
+# Client tracing for debugging (e.g. ORA-12170). Disabled by default: very verbose and slows connections.
+# Levels: off, user, admin, support
+#TRACE_LEVEL_CLIENT = support
+#TRACE_DIRECTORY_CLIENT = /tmp/oracle_trace
+#TRACE_FILE_CLIENT = sqlnet_client

@@ -97,7 +97,7 @@ class Http (OracleDatabase):
 		'''
 		cleanList = []
 		results.insert(0,["PORT","PROTOCOL","STATE",'ERROR'])
-		table = Texttable(max_width=getScreenSize()[0])
+		table = Texttable(max_width=getScreenSize()[1])
 		table.set_deco(Texttable.HEADER)
 		if self.args['verbose']<2 :
 			for l in results:

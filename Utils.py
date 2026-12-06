@@ -231,6 +231,26 @@ def getScreenSize ():
 	size = shutil.get_terminal_size(fallback=(80, 24))
 	return (size.lines if size.lines > 0 else 24, size.columns if size.columns > 0 else 80)
 	
+class Tee():
+	'''
+	Write data to the stream (terminal) and to a file without colors. Used by --output-file
+	'''
+	def __init__(self, stream, fileName):
+		self.stream = stream
+		self.file = open(fileName, 'w', encoding='utf-8', buffering=1)
+
+	def write(self, data):
+		self.stream.write(data)
+		self.file.write(re.sub(r'\x1b\[[0-9;]*m', '', data))
+		return len(data)
+
+	def flush(self):
+		self.stream.flush()
+		self.file.flush()
+
+	def __getattr__(self, name):
+		return getattr(self.stream, name)
+
 def stringToLinePadded(string, padValue=" "):
 	'''
 	Return the string padded with padValue until the line end of the terminal

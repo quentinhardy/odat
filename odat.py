@@ -32,7 +32,8 @@ from Utils import (areEquals,
 				   ipOrNameServerHasBeenGiven,
 				   getCredentialsFormated,
 				   getSIDorServiceNameWithType,
-				   getHostsFromFile)
+				   getHostsFromFile,
+				   Tee)
 
 from Constants import *
 from Output import Output
@@ -781,6 +782,8 @@ def main():
 	args = dict(parser.parse_args()._get_kwargs())
 	arguments = parser.parse_args()
 	#4- Configure logging and output
+	if args.get('outputFile') != None:
+		sys.stdout = Tee(sys.stdout, args['outputFile'])
 	configureLogging(args)
 	args['print'] = Output(args)
 	#Start the good function

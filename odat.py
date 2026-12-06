@@ -60,7 +60,6 @@ from Search import runSearchModule
 from Unwrapper import runUnwrapperModule
 from PrivilegeEscalation import PrivilegeEscalation, runPrivilegeEscalationModule
 from CVE_XXXX_YYYY import CVE_XXXX_YYYY, runCVEXXXYYYModule
-from Tnspoison import Tnspoison, runTnsPoisonModule
 from OracleDatabase import OracleDatabase
 from ServiceNameGuesser import runServiceNameGuesserModule
 
@@ -176,8 +175,12 @@ def runAllModules(args):
 	#0)TNS Poinsoning
 	if args['no-tns-poisoning-check'] == False:
 		logging.debug("All Module: Checking TNS poison attack because option enabled...")
-		tnspoison = Tnspoison(args)
-		tnspoison.testAll()
+		try:
+			from Tnspoison import Tnspoison #imported here: asyncore is not available in Python >= 3.12
+			tnspoison = Tnspoison(args)
+			tnspoison.testAll()
+		except ImportError as e:
+			logging.warning("TNS poisoning check skipped: {0}".format(e))
 	else:
 		logging.info("Don't check if the target is vulnerable to TNS poisoning because the option --no-tns-poisoning-check is enabled in command line")
 
@@ -708,7 +711,7 @@ def main():
 	parser_tnscmd.set_defaults(func=runTnsCmdModule,auditType='tnscmd')
 	#2.b- tnspoison
 	parser_tnspoison = subparsers.add_parser('tnspoison',parents=[PPoptional,PPconnection,PPTnsPoison,PPTnsPoisonSub, PPoutput], formatter_class=mySubFormatterClass, help='to exploit TNS poisoning attack (SID required)')
-	parser_tnspoison.set_defaults(func=runTnsPoisonModule,auditType='tnspoison')
+	parser_tnspoison.set_defaults(func=lambda args: __import__('Tnspoison').runTnsPoisonModule(args),auditType='tnspoison') #imported only when used (asyncore)
 	#2.b- SIDGuesser
 	parser_sidGuesser = subparsers.add_parser('sidguesser',parents=[PPoptional,PPconnection,PPsidguesser,PPoutput], formatter_class=mySubFormatterClass, help='to know valid SIDs')
 	parser_sidGuesser.set_defaults(func=runSIDGuesserModule,auditType='sidGuesser')

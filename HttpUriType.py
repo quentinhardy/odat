@@ -68,7 +68,7 @@ def runHttpUriTypeModule(args):
 			args['print'].badNews("HTTP GET request failed")
 		else :
 			args['print'].goodNews("The server response is:\n {0}".format(response))
-			if args['outputFile'] != None : httpUriType.writeFile(args['outputFile'],str(response))
+			if args['save-reponse'] != None : httpUriType.writeFile(args['save-reponse'],str(response))
 	#Option 2: scan-ports
 	if args['scan-ports'] != None:
 		ports = []

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 
 from DirectoryManagement import DirectoryManagement
-import logging, random, string, cx_Oracle
+import logging, random, string, oracledb
 from hashlib import md5
 from Utils import ErrorSQLRequest, checkOptionsGivenByTheUser
 from Constants import *
@@ -101,8 +101,8 @@ class UtlFile (DirectoryManagement):
 				self.__dropDirectory__()
 				return ErrorSQLRequest(e)
 			else :
-				statusVar = cursor.var(cx_Oracle.NUMBER)
-				lineVar = cursor.var(cx_Oracle.STRING)
+				statusVar = cursor.var(oracledb.NUMBER)
+				lineVar = cursor.var(oracledb.STRING)
 				while True:
 					cursor.callproc("dbms_output.get_line", (lineVar, statusVar))
 					if statusVar.getvalue() != 0:
@@ -153,8 +153,8 @@ class UtlFile (DirectoryManagement):
 						self.__dropDirectory__()
 						return ErrorSQLRequest(e)
 					else :
-						statusVar = cursor.var(cx_Oracle.NUMBER)
-						lineVar = cursor.var(cx_Oracle.STRING)
+						statusVar = cursor.var(oracledb.NUMBER)
+						lineVar = cursor.var(oracledb.STRING)
 						while True:
 							cursor.callproc("dbms_output.get_line", (lineVar, statusVar))
 							if statusVar.getvalue() != 0: break
@@ -192,8 +192,8 @@ class UtlFile (DirectoryManagement):
 				self.__dropDirectory__()
 				return ErrorSQLRequest(e)
 			else :
-				statusVar = cursor.var(cx_Oracle.NUMBER)
-				lineVar = cursor.var(cx_Oracle.STRING)
+				statusVar = cursor.var(oracledb.NUMBER)
+				lineVar = cursor.var(oracledb.STRING)
 				while True:
 					cursor.callproc("dbms_output.get_line", (lineVar, statusVar))
 					if statusVar.getvalue() != 0:
@@ -230,8 +230,8 @@ class UtlFile (DirectoryManagement):
 				self.__dropDirectory__()
 				return ErrorSQLRequest(e)
 			else :
-				statusVar = cursor.var(cx_Oracle.NUMBER)
-				lineVar = cursor.var(cx_Oracle.STRING)
+				statusVar = cursor.var(oracledb.NUMBER)
+				lineVar = cursor.var(oracledb.STRING)
 				while True:
 					cursor.callproc("dbms_output.get_line", (lineVar, statusVar))
 					if statusVar.getvalue() != 0: break

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 
 from DirectoryManagement import DirectoryManagement
-import logging,cx_Oracle
+import logging,oracledb
 #from OracleDatabase import OracleDatabase
 from Utils import ErrorSQLRequest, checkOptionsGivenByTheUser
 from Constants import *
@@ -68,8 +68,8 @@ class DbmsLob (DirectoryManagement):
 				self.__dropDirectory__()
 				return ErrorSQLRequest(e)
 			else :
-				statusVar = cursor.var(cx_Oracle.NUMBER)
-				lineVar = cursor.var(cx_Oracle.STRING)
+				statusVar = cursor.var(oracledb.NUMBER)
+				lineVar = cursor.var(oracledb.STRING)
 				while True:
 					cursor.callproc("dbms_output.get_line", (lineVar, statusVar))
 					if statusVar.getvalue() != 0: break
@@ -102,8 +102,8 @@ class DbmsLob (DirectoryManagement):
 				logging.info("Impossible to execute the query `{0}`: {1}".format(DBMS_LOB_FILE_EXISTS, self.cleanError(e)))
 				returnedValue = ErrorSQLRequest(e)
 			else :
-				statusVar = cursor.var(cx_Oracle.NUMBER)
-				lineVar = cursor.var(cx_Oracle.STRING)
+				statusVar = cursor.var(oracledb.NUMBER)
+				lineVar = cursor.var(oracledb.STRING)
 				cursor.callproc("dbms_output.get_line", (lineVar, statusVar))
 				if statusVar.getvalue() != 0: returnedValue = False
 				line = lineVar.getvalue()

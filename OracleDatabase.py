@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 
-import logging, random, string, cx_Oracle
+import logging, random, string, oracledb
 
 from Utils import areEquals,checkOracleVersion,ErrorSQLRequest
 from progressbar import *
@@ -81,11 +81,11 @@ class OracleDatabase:
             mode = {}
             if self.args['SYSDBA'] == True :
                 logging.debug("Connecting as SYSDBA to the database")
-                mode = {'mode': cx_Oracle.SYSDBA}
+                mode = {'mode': oracledb.SYSDBA}
             elif self.args['SYSOPER'] == True :
                 logging.debug("Connecting as SYSOPER to the database")
-                mode = {'mode': cx_Oracle.SYSOPER}
-            self.args['dbcon'] = cx_Oracle.connect(user=self.args['dbUser'], password=self.args['dbPassword'], dsn=self.args['dsn'], **mode)
+                mode = {'mode': oracledb.SYSOPER}
+            self.args['dbcon'] = oracledb.connect(user=self.args['dbUser'], password=self.args['dbPassword'], dsn=self.args['dsn'], **mode)
             self.args['dbcon'].autocommit = True
             if self.remoteOS == '' or self.oracleDatabaseversion=='' : self.loadInformationRemoteDatabase()
             return True
@@ -271,8 +271,8 @@ class OracleDatabase:
                 logging.info("Impossible to execute the query `{0}`: {1}".format(request, self.cleanError(e)))
                 return ErrorSQLRequest(e)
             else :
-                statusVar = cursor.var(cx_Oracle.NUMBER)
-                lineVar = cursor.var(cx_Oracle.STRING)
+                statusVar = cursor.var(oracledb.NUMBER)
+                lineVar = cursor.var(oracledb.STRING)
                 while True:
                     cursor.callproc("dbms_output.get_line", (lineVar, statusVar))
                     if statusVar.getvalue() != 0:

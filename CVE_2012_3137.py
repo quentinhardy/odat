@@ -11,7 +11,7 @@ from threading import Thread
 from progressbar import *
 from os import geteuid
 from Constants import *
-import cx_Oracle
+import oracledb
 
 #Load scapy without warnings
 tempout = sys.stdout; temperr = sys.stderr
@@ -114,7 +114,7 @@ class CVE_2012_3137 ():
 		connString = odc.__generateConnectionString__(username=user, password="aaaa")
 		try:
 			logging.debug("Connecting with {0}".format(connString))
-			cx_Oracle.connect(user=odc.args['dbUser'], password=odc.args['dbPassword'], dsn=odc.args['dsn'])
+			oracledb.connect(user=odc.args['dbUser'], password=odc.args['dbPassword'], dsn=odc.args['dsn'])
 		except Exception as e:
 			logging.debug("Of course, impossible to connect: {0}".format(e))
 

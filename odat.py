@@ -21,7 +21,7 @@ try:
 except ImportError:
 	COLORLOG_AVAILABLE = False
 
-import argparse, logging, platform, cx_Oracle, string, os, sys
+import argparse, logging, platform, oracledb, string, os, sys
 from pathlib import Path
 from libnmap.parser import NmapParser
 from Utils import (areEquals,
@@ -802,12 +802,12 @@ def main():
 	try:
 		cfgPath = str(Path("./conf/").resolve())
 		logging.info(f"Using this folder as TNS_ADMIN env var : {cfgPath}")
-		cx_Oracle.init_oracle_client(config_dir=cfgPath, driver_name=args['client-driver'], error_url= "")
-		logging.info("CX_Oracle is well configured according to parameters")
+		oracledb.init_oracle_client(config_dir=cfgPath, driver_name=args['client-driver'], error_url= "")
+		logging.info("python-oracledb is well configured according to parameters (thick mode)")
+		logging.debug("Oracle Client Version: {0}".format(oracledb.clientversion()))
 	except Exception as e:
 		logging.error("Impossible to load local configuration files in conf/ and to set driver_name: {0}".format(str(e)))
-	logging.debug("cx_Oracle Version: {0}".format(cx_Oracle.version))
-	logging.debug("Oracle Client Version: {0}".format(cx_Oracle.clientversion()))
+	logging.debug("python-oracledb Version: {0}".format(oracledb.version))
 	msg = '[+] Target: {0}:{1}'.format(args['server'], args['port'])
 	if args.get('sid') is not None:
 		msg += ' (SID: {0})'.format(args['sid'])

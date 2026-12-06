@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 
 from OracleDatabase import OracleDatabase
-import logging, cx_Oracle, subprocess
+import logging, subprocess
 from Utils import ErrorSQLRequest, checkOptionsGivenByTheUser
 from Constants import *
 from time import sleep

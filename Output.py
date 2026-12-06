@@ -102,6 +102,13 @@ class Output ():
 		'''
 		print(m.encode(encoding='UTF-8',errors='ignore').decode())
 		
+	def printRaw(self, m='', end='\n'):
+		'''
+		print raw data (tables, hashes, SQL shell, etc) without prefix and without color
+		m can be any object (converted with str() like print())
+		'''
+		print(m, end=end)
+
 	def getColoredString(self, string, color, attrs=[]):
 		'''
 		'''

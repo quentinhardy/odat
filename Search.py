@@ -81,7 +81,7 @@ class Search (OracleDatabase):
 				try :
 					tables += "'"+aPattern+"' in column names:\n"+table+"\n\n"
 				except UnicodeDecodeError as e:
-					print("------->"+e)
+					self.args['print'].printRaw(str(e))
 		return tables
 		
 	def getDescOfEachNoSystemTable(self, tableNames=None, dumpFile=None):
@@ -399,16 +399,16 @@ class Search (OracleDatabase):
 		- DDL/DML (CREATE, INSERT, UPDATE, DELETE, etc.)
 		- PL/SQL blocks (BEGIN...END / DECLARE...END) with DBMS_OUTPUT support
 		"""
-		print("Ctrl-D to close the SQL shell")
+		self.args['print'].printRaw("Ctrl-D to close the SQL shell")
 		while True:
 			theLine = None
 			allLines = ""
-			print("SQL> ", end='')
+			self.args['print'].printRaw("SQL> ", end='')
 			while theLine != "":
 				try:
 					theLine = input()
 				except EOFError:
-					print("\nSQL shell closed")
+					self.args['print'].printRaw("\nSQL shell closed")
 					return True
 				allLines += theLine
 			if allLines != "":
@@ -418,25 +418,25 @@ class Search (OracleDatabase):
 					# PL/SQL block: use __execPLSQLwithDbmsOutput__ to capture DBMS_OUTPUT
 					results = self.__execPLSQLwithDbmsOutput__(cleanedQuery, addLineBreak=True)
 					if isinstance(results, Exception):
-						print(results)
+						self.args['print'].printRaw(results)
 					elif results == "":
-						print("PL/SQL block executed successfully (no DBMS_OUTPUT)")
+						self.args['print'].printRaw("PL/SQL block executed successfully (no DBMS_OUTPUT)")
 					else:
-						print(results)
+						self.args['print'].printRaw(results)
 				else:
 					# Regular SQL query
 					if cleanedQuery.endswith(';'):
 						cleanedQuery = cleanedQuery[:-1]
 					results = self.__execQuery__(query=cleanedQuery, getColumnNames=True, stringOnly=True)
 					if isinstance(results, Exception):
-						print(results)
+						self.args['print'].printRaw(results)
 					elif results == [()]:
-						print("Executed successfully")
+						self.args['print'].printRaw("Executed successfully")
 					else:
 						table = Texttable(max_width=getScreenSize()[1])
 						table.set_deco(Texttable.HEADER)
 						table.add_rows(results)
-						print(table.draw())
+						self.args['print'].printRaw(table.draw())
 
 	def getAllPrivs(self):
 		'''
@@ -588,7 +588,7 @@ class Search (OracleDatabase):
 						"HELP": "SQL patches installed (== 11g)",
 						"TABLE": True},
 					   )
-		print("\n")
+		self.args['print'].printRaw("\n")
 		for aDefinition in DEFINITIONS:
 			if 'TABLE' in aDefinition and aDefinition['TABLE'] == True:
 				getColumnNames = True
@@ -603,17 +603,17 @@ class Search (OracleDatabase):
 											  stringOnly=False)
 			if isinstance(response,Exception) :
 				logging.warning('Error with the SQL request {0}: {1}'.format(aDefinition["REQ"], str(response)))
-				print("--> {0}: unknown".format(aDefinition["HELP"]))
+				self.args['print'].printRaw("--> {0}: unknown".format(aDefinition["HELP"]))
 			else:
 				if 'TABLE' in aDefinition and aDefinition['TABLE'] == True:
-					print("\n--> {0}:".format(aDefinition["HELP"]))
+					self.args['print'].printRaw("\n--> {0}:".format(aDefinition["HELP"]))
 					table = Texttable(max_width=getScreenSize()[1])
 					table.set_deco(Texttable.HEADER)
 					table.add_rows(response)
-					print(table.draw())
+					self.args['print'].printRaw(table.draw())
 				else:
 					for aRespone in response:
-						print("--> {0}: {1}".format(aDefinition["HELP"], aRespone[aDefinition["PARAM"]]))
+						self.args['print'].printRaw("--> {0}: {1}".format(aDefinition["HELP"], aRespone[aDefinition["PARAM"]]))
 
 		
 	def testAll (self):
@@ -663,7 +663,7 @@ def runSearchModule(args):
 			baseName = os.path.splitext(args['dump-file'])[0]
 			args['print'].goodNews("Data written to '{0}.csv' and '{1}.xlsx'".format(baseName, baseName))
 		else:
-			print(table)
+			args['print'].printRaw(table)
 	if args['dump'] is not None:
 		if args['dump-file'] is not None:
 			baseName = os.path.splitext(args['dump-file'])[0]
@@ -675,7 +675,7 @@ def runSearchModule(args):
 			baseName = os.path.splitext(args['dump-file'])[0]
 			args['print'].goodNews("Data written to '{0}.csv' and '{1}.xlsx'".format(baseName, baseName))
 		elif output != "":
-			print(output)
+			args['print'].printRaw(output)
 		else:
 			args['print'].badNews("no data found")
 	if args['sql-shell'] == True:

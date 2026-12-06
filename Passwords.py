@@ -249,11 +249,11 @@ class Passwords (OracleDatabase):
 		'''	
 		for l in self.passwords:
 			if len(l)==3 and 'name' in l and 'spare4' in l and 'password' in l:
-				if (l['password']!=None or l['spare4']!=None): print("{0}; {1}; {2}".format(l['name'], l['password'],l['spare4']))
+				if (l['password']!=None or l['spare4']!=None): self.args['print'].printRaw("{0}; {1}; {2}".format(l['name'], l['password'],l['spare4']))
 			elif 'username' in l and 'password' in l:
-				if l['password']!=None : print("{0}:{1}".format(l['username'], l['password']))
+				if l['password']!=None : self.args['print'].printRaw("{0}:{1}".format(l['username'], l['password']))
 			elif 'user#' in l and 'password' in l and 'password_date' in l:
-				if l['password']!=None : print("{0}; {1}; {2}".format(l['user#'], l['password'], l['password_date']))
+				if l['password']!=None : self.args['print'].printRaw("{0}; {1}; {2}".format(l['user#'], l['password'], l['password_date']))
 		
 	def printPasswordsOclHashcat (self):
 		'''
@@ -261,11 +261,11 @@ class Passwords (OracleDatabase):
 		'''	
 		for l in self.passwords:
 			if 'name' in l and 'password' in l:
-				if l['password']!=None and ' ' not in l['password']: print("{1}:{0}".format(l['name'], l['password']))
+				if l['password']!=None and ' ' not in l['password']: self.args['print'].printRaw("{1}:{0}".format(l['name'], l['password']))
 			elif 'username' in l and 'password' in l:
-				if l['password']!=None : print("{1}:{0}".format(l['username'], l['password']))
+				if l['password']!=None : self.args['print'].printRaw("{1}:{0}".format(l['username'], l['password']))
 			elif 'user#' in l and 'password' in l and 'password_date' in l:
-				if l['password']!=None : print("{0}; {1}; {2}".format(l['user#'], l['password'], l['password_date']))
+				if l['password']!=None : self.args['print'].printRaw("{0}; {1}; {2}".format(l['user#'], l['password'], l['password_date']))
 
 	def printPasswordsJohn (self):
 		'''
@@ -273,11 +273,11 @@ class Passwords (OracleDatabase):
 		'''	
 		for l in self.passwords:
 			if 'name' in l and 'password' in l:
-				if l['password']!=None and ' ' not in l['password']: print("{0}:{1}".format(l['name'], l['password']))
+				if l['password']!=None and ' ' not in l['password']: self.args['print'].printRaw("{0}:{1}".format(l['name'], l['password']))
 			elif 'username' in l and 'password' in l:
-				if l['password']!=None : print("{0}:{1}".format(l['username'], l['password']))
+				if l['password']!=None : self.args['print'].printRaw("{0}:{1}".format(l['username'], l['password']))
 			elif 'user#' in l and 'password' in l and 'password_date' in l:
-				if l['password']!=None : print("{0}; {1}; {2}".format(l['user#'], l['password'], l['password_date']))
+				if l['password']!=None : self.args['print'].printRaw("{0}; {1}; {2}".format(l['user#'], l['password'], l['password_date']))
 
 	def printHashcatHashesAndHelp(self):
 		'''
@@ -317,20 +317,20 @@ class Passwords (OracleDatabase):
 					# H: uses the Oracle username (uppercase) as DES salt — already embedded
 					h_lines.append(f"{raw}:{username.upper()}")
 		if s_lines:
-			print("# -- Oracle SHA-1 (S:) -- mode 112 -- use: 'hashcat --username -m 112'")
+			self.args['print'].printRaw("# -- Oracle SHA-1 (S:) -- mode 112 -- use: 'hashcat --username -m 112'")
 			for line in s_lines:
-				print(line)
-			print()
+				self.args['print'].printRaw(line)
+			self.args['print'].printRaw()
 		if t_lines:
-			print("# -- Oracle PBKDF2-SHA512 (T:) -- mode 12300 -- use: 'hashcat --username -m 12300'")
+			self.args['print'].printRaw("# -- Oracle PBKDF2-SHA512 (T:) -- mode 12300 -- use: 'hashcat --username -m 12300'")
 			for line in t_lines:
-				print(line)
-			print()
+				self.args['print'].printRaw(line)
+			self.args['print'].printRaw()
 		if h_lines:
-			print("# -- Oracle DES (H:) -- mode 3100 -- use: 'hashcat -m 3100'")
+			self.args['print'].printRaw("# -- Oracle DES (H:) -- mode 3100 -- use: 'hashcat -m 3100'")
 			for line in h_lines:
-				print(line)
-			print()
+				self.args['print'].printRaw(line)
+			self.args['print'].printRaw()
 
 			
 	def testAll(self):
@@ -455,13 +455,13 @@ def runPasswordsModule(args):
 			logging.warning("Notice: With this method, impossible to have a link between passwords ('password' & 'spare4' culumns) and usernames ('name' column)")
 			args['print'].goodNews("'name' column of sys.user$:")
 			for aR in names:
-				print(aR)
+				args['print'].printRaw(aR)
 			args['print'].goodNews("'password' column of sys.user$:")
 			for aR in passwords:
-				print(aR)
+				args['print'].printRaw(aR)
 			args['print'].goodNews("'spare4' column of sys.user$:")
 			for aR in spare4:
-				print(aR)
+				args['print'].printRaw(aR)
 	if args['get-passwords-ddl'] == True:
 		status = passwords.getHashedPasswordsWithDbmsMetadata()
 		if status == True :

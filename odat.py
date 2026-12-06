@@ -808,7 +808,7 @@ def main():
 	elif args.get('user') is not None:
 		msg += ' as {0}'.format(args['user'])
 	msg += ' [{0}]'.format(args.get('auditType', ''))
-	print(msg)
+	args['print'].printRaw(msg)
 	arguments.func(args)
 	exit(ALL_IS_OK)
 

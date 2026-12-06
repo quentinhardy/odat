@@ -1,7 +1,7 @@
-| __Quentin HARDY__    |
-| ------------- |
-| __quentin.hardy@protonmail.com__  |
-| __quentin.hardy@bt.com__    |
+| __Quentin HARDY__                |
+| -------------------------------- |
+| __quentin.hardy@protonmail.com__ |
+| __quentin.hardy@bt.com__         |
 
 
 ODAT 
@@ -16,7 +16,194 @@ Usage examples of ODAT:
 
 Tested on Oracle Database __10g__,  __11g__,  __12c__, __18c__ and __19c__.
 
-__ODAT linux standalone__ version at [https://github.com/quentinhardy/odat/releases/](https://github.com/quentinhardy/odat/releases/). Notice it is recommended to use the development version  (*git clone*), *master-python3* branch (python 3 version).
+Notice it is __recommended__ to use the __development__ version  (*git clone*), *master-python3* branch (python 3 version). __ODAT linux standalone__ version (not up to date) at [https://github.com/quentinhardy/odat/releases/](https://github.com/quentinhardy/odat/releases/). 
+Features
+====
+
+Thanks to ODAT, you can:
+
+* search __valid SID__ on a remote Oracle Database listener via:
+  * a dictionary attack
+  * a brute force attack
+  * ALIAS of the listener
+* search Oracle __accounts__ using:
+  * a dictionary attack
+  * each Oracle user like the password (need an account before to use this attack)
+* __execute system commands__ on the database server using:
+  * DBMS_SCHEDULER
+  * JAVA
+  * external tables
+  * oradbg
+* __download files__ stored on the database server using:
+  * UTL_FILE
+  * DBMS_XSLPROCESSOR
+  * external tables
+  * CTXSYS
+  * DBMS_LOB
+* __upload files__ on the database server using:
+  * UTL_FILE
+  * DBMS_XSLPROCESSOR
+  * DBMS_ADVISOR
+* __delete files__ using:
+  * UTL_FILE
+* __gain privileged access__ using these following system privileges combinations (see help for *privesc* module commands):
+  * CREATE ANY PROCEDURE
+  * CREATE PROCEDURE and EXECUTE ANY PROCEDURE
+  * CREATE ANY TRIGER (and CREATE PROCEDURE)
+  * ANALYZE ANY (and CREATE PROCEDURE)
+  * CREATE ANY INDEX (and CREATE PROCEDURE)
+* __send/reveive HTTP requests__ from the database server using:
+  * UTL_HTTP
+  * HttpUriType
+* __scan ports__ of the local server or a remote server using:
+  * UTL_HTTP
+  * HttpUriType
+  * UTL_TCP
+* __capture a SMB authentication__ through:
+  * an index in order trigger a SMB connection
+* exploit some CVE: 
+  * the [__CVE-2012-3137__](http://cvedetails.com/cve/2012-3137)
+      * pickup the session key and salt for arbitrary users
+      * attack by dictionary on sessions
+  * the [__CVE-2012-????__](https://twitter.com/gokhanatil/status/595853921479991297): A user authenticated can modify all tables who can select even if he can't modify them normally (no ALTER privilege). 
+  * the [__CVE-2012-1675__](http://seclists.org/fulldisclosure/2012/Apr/204) (aka TNS poisoning attack)
+* __search in column names__ thanks to the *search* module:
+  * search a pattern (ex: password) in column names
+* __unwrap__ PL/SQL source code (10g/11g and 12c)
+* get __system privileges__ and __roles granted__. It is possible to get privileges and roles of roles granted also
+* execute arbitrary SELECT requests (aka minimal sql shell)
+
+This list is not exhaustive.
+
+Mind map - ODAT & Oracle Database pentests
+====
+
+![Alt text](./pictures/odat_mind_map_v1.0.jpg)
+
+Supported Platforms and dependencies
+====
+
+ODAT is compatible with __Linux__ only.
+
+__Standalone version__ exists in order to don't have need to install dependencies (see [https://github.com/quentinhardy/odat/releases/](https://github.com/quentinhardy/odat/releases/)).
+The ODAT standalone has been generated thanks to *pyinstaller*.
+
+If you want to have the __development version__ installed on your computer, these following tools and dependencies are needed:
+* Langage: Python 3
+* Oracle dependancies: 
+  * Instant Oracle basic
+  * Instant Oracle sdk
+* Python libraries: 
+  * cx_Oracle
+  * passlib
+  * pycrypto
+  * python-scapy
+  * python-libnmap (new from python 5.1)    
+  * colorlog (recommended)
+  * termcolor (recommended)
+  * argcomplete (recommended)
+  * pyinstaller (recommended)
+
+Installation (for development version) - Recommened
+====
+
+This section explains how to install the Oracle Instant Client, _cx_Oracle_ and the other Python libraries that the development version of ODAT needs on Ubuntu. The packages are installed directly into your chosen Python interpreter, not into a virtual environment.
+
+* Clone the repository to get the ODAT source code:
+```bash
+git clone https://github.com/quentinhardy/odat.git
+```
+
+* Update wiki pages in this repository for getting the ODAT documentation locally:
+```bash
+cd odat/
+git submodule init
+git submodule update
+```
+
+* Get instant client basic, sdk (devel) and sqlplus from the Oracle web site:
+  * X64: http://www.oracle.com/technetwork/topics/linuxx86-64soft-092277.html
+  * X86: http://www.oracle.com/technetwork/topics/linuxsoft-082809.html
+  
+* For the moment (03/2021), Oracle Database instant client version 11.2 is the best version if you want to generate the ODAT standalone with pyinstaller. For using the ODAT development version, the last version of the Oracle client can be used (e.g. version 19).
+
+* Install *python3-dev*, *alien* and *libaio1* package (for sqlplus):
+```bash
+sudo apt-get install libaio1 python3-dev alien python3-pip
+```
+
+* Generate DEB files from RPM files with :
+```bash
+sudo alien --to-deb oracle-instantclient19.3-basic-???.x???.rpm
+sudo alien --to-deb oracle-instantclient19.3-devel-???.x???.rpm
+```
+
+* Install instant client basic, sdk and sqlplus:
+```bash
+sudo dpkg -i oracle-instantclient19.3-basic-???.x???.deb
+sudo dpkg -i oracle-instantclient19.3-devel_???_???.deb
+```
+
+* Put these lines in your */etc/profile* file in order to define Oracle *env* variables:
+```bash
+export ORACLE_HOME=/usr/lib/oracle/19.3/client64/
+export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:$ORACLE_HOME/lib
+export PATH=${ORACLE_HOME}bin:$PATH
+```
+
+* Restart your session (to apply env variables)
+
+* Create the */etc/ld.so.conf.d/oracle.conf* file and add the path to Oracle home:
+```
+/usr/lib/oracle/19.3/client64/lib/
+```
+
+* Update the ldpath using:
+```bash
+sudo ldconfig
+```
+
+* Install *CX_Oracle*
+```bash
+sudo -s
+source /etc/profile
+pip3 install cx_Oracle
+```
+
+* Test if all is good:
+```bash
+python3 -c 'import cx_Oracle' 
+```
+> This command should *just return* without errors.
+
+* Install some python libraries:
+```bash
+sudo apt-get install python3-scapy
+sudo pip3 install colorlog termcolor pycrypto passlib python-libnmap
+sudo pip3 install argcomplete && sudo activate-global-python-argcomplete
+```
+
+* Download and install the __development__ version of pyinstaller (http://www.pyinstaller.org/) for python 3.
+```bash
+python setup.py install
+```
+
+* or install through pip:
+```bash
+pip3 install pyinstaller
+```
+
+* Run ODAT:
+```bash
+./odat.py -h
+```
+
+> __Good job if you have not errors:)__
+
+Docs and examples
+====
+
+Docs and examples are on the [__WIKI__](https://github.com/quentinhardy/odat/wiki) 
 
 Changelog
 ====
@@ -125,197 +312,6 @@ Changelog
   * bug fix: java source code: "getenv no longer supported, use properties and -D instead"
 * Version __1.0__ (__26/06/2014__) : 
   * first ODAT version.
-
-Features
-====
-
-Thanks to ODAT, you can:
-
-* search __valid SID__ on a remote Oracle Database listener via:
-  * a dictionary attack
-  * a brute force attack
-  * ALIAS of the listener
-* search Oracle __accounts__ using:
-  * a dictionary attack
-  * each Oracle user like the password (need an account before to use this attack)
-* __execute system commands__ on the database server using:
-  * DBMS_SCHEDULER
-  * JAVA
-  * external tables
-  * oradbg
-* __download files__ stored on the database server using:
-  * UTL_FILE
-  * DBMS_XSLPROCESSOR
-  * external tables
-  * CTXSYS
-  * DBMS_LOB
-* __upload files__ on the database server using:
-  * UTL_FILE
-  * DBMS_XSLPROCESSOR
-  * DBMS_ADVISOR
-* __delete files__ using:
-  * UTL_FILE
-* __gain privileged access__ using these following system privileges combinations (see help for *privesc* module commands):
-  * CREATE ANY PROCEDURE
-  * CREATE PROCEDURE and EXECUTE ANY PROCEDURE
-  * CREATE ANY TRIGER (and CREATE PROCEDURE)
-  * ANALYZE ANY (and CREATE PROCEDURE)
-  * CREATE ANY INDEX (and CREATE PROCEDURE)
-* __send/reveive HTTP requests__ from the database server using:
-  * UTL_HTTP
-  * HttpUriType
-* __scan ports__ of the local server or a remote server using:
-  * UTL_HTTP
-  * HttpUriType
-  * UTL_TCP
-* __capture a SMB authentication__ through:
-  * an index in order trigger a SMB connection
-* exploit some CVE: 
-  * the [__CVE-2012-3137__](http://cvedetails.com/cve/2012-3137)
-      * pickup the session key and salt for arbitrary users
-      * attack by dictionary on sessions
-  * the [__CVE-2012-????__](https://twitter.com/gokhanatil/status/595853921479991297): A user authenticated can modify all tables who can select even if he can't modify them normally (no ALTER privilege). 
-  * the [__CVE-2012-1675__](http://seclists.org/fulldisclosure/2012/Apr/204) (aka TNS poisoning attack)
-* __search in column names__ thanks to the *search* module:
-  * search a pattern (ex: password) in column names
-* __unwrap__ PL/SQL source code (10g/11g and 12c)
-* get __system privileges__ and __roles granted__. It is possible to get privileges and roles of roles granted also
-* execute arbitrary SELECT requests (aka minimal sql shell)
-
-This list is not exhaustive.
-
-Mind map - ODAT & Oracle Database pentests
-====
-
-![Alt text](./pictures/odat_mind_map_v1.0.jpg)
-
-Supported Platforms and dependencies
-====
-
-ODAT is compatible with __Linux__ only.
-
-__Standalone version__ exists in order to don't have need to install dependencies (see [https://github.com/quentinhardy/odat/releases/](https://github.com/quentinhardy/odat/releases/)).
-The ODAT standalone has been generated thanks to *pyinstaller*.
-
-If you want to have the __development version__ installed on your computer, these following tools and dependencies are needed:
-* Langage: Python 3
-* Oracle dependancies: 
-  * Instant Oracle basic
-  * Instant Oracle sdk
-* Python libraries: 
-  * cx_Oracle
-  * passlib
-  * pycrypto
-  * python-scapy
-  * python-libnmap (new from python 5.1)    
-  * colorlog (recommended)
-  * termcolor (recommended)
-  * argcomplete (recommended)
-  * pyinstaller (recommended)
-
-Installation (optional, for development version)
-====
-
-This part describes how to install instantclient, CX_Oracle and some others python libraries on __Ubuntu__ in order to have the ODAT development version. 
-Don't forget that an ODAT standalone version exists at [https://github.com/quentinhardy/odat/releases/](https://github.com/quentinhardy/odat/releases/): __It is not required to install something for use the standalone version__
-
-* Clone the repository to get the ODAT source code:
-```bash
-git clone https://github.com/quentinhardy/odat.git
-```
-
-* Update wiki pages in this repository for getting the ODAT documentation locally:
-```bash
-cd odat/
-git submodule init
-git submodule update
-```
-
-* Get instant client basic, sdk (devel) and sqlplus from the Oracle web site:
-  * X64: http://www.oracle.com/technetwork/topics/linuxx86-64soft-092277.html
-  * X86: http://www.oracle.com/technetwork/topics/linuxsoft-082809.html
-  
-* For the moment (03/2021), Oracle Database instant client version 11.2 is the best version if you want to generate the ODAT standalone with pyinstaller.
-For using the ODAT development version, the last version of the Oracle client can be used (e.g. version 19).
-
-* Install *python3-dev*, *alien* and *libaio1* package (for sqlplus):
-```bash
-sudo apt-get install libaio1 python3-dev alien python3-pip
-```
-
-* Generate DEB files from RPM files with :
-```bash
-sudo alien --to-deb oracle-instantclient19.3-basic-???.x???.rpm
-sudo alien --to-deb oracle-instantclient19.3-devel-???.x???.rpm
-```
-
-* Install instant client basic, sdk and sqlplus:
-```bash
-sudo dpkg -i oracle-instantclient19.3-basic-???.x???.deb
-sudo dpkg -i oracle-instantclient19.3-devel_???_???.deb
-```
-
-* Put these lines in your */etc/profile* file in order to define Oracle *env* variables:
-```bash
-export ORACLE_HOME=/usr/lib/oracle/19.3/client64/
-export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:$ORACLE_HOME/lib
-export PATH=${ORACLE_HOME}bin:$PATH
-```
-
-* Restart your session (to apply env variables)
-
-* Create the */etc/ld.so.conf.d/oracle.conf* file and add the path to Oracle home:
-```
-/usr/lib/oracle/19.3/client64/lib/
-```
-
-* Update the ldpath using:
-```bash
-sudo ldconfig
-```
-
-* Install *CX_Oracle*
-```bash
-sudo -s
-source /etc/profile
-pip3 install cx_Oracle
-```
-
-* Test if all is good:
-```bash
-python3 -c 'import cx_Oracle' 
-```
-> This command should *just return* without errors.
-
-* Install some python libraries:
-```bash
-sudo apt-get install python3-scapy
-sudo pip3 install colorlog termcolor pycrypto passlib python-libnmap
-sudo pip3 install argcomplete && sudo activate-global-python-argcomplete
-```
-
-* Download and install the __development__ version of pyinstaller (http://www.pyinstaller.org/) for python 3.
-```bash
-python setup.py install
-```
-
-* or install through pip:
-```bash
-pip3 install pyinstaller
-```
-
-* Run ODAT:
-```bash
-./odat.py -h
-```
-
-> __Good job if you have not errors:)__
-
-Docs and examples
-====
-
-Docs and examples are on the [__WIKI__](https://github.com/quentinhardy/odat/wiki) 
-
 
 Donation
 ====

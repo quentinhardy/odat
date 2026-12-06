@@ -3,7 +3,7 @@
 
 import logging, random, string, cx_Oracle
 
-from Utils import areEquals,checkOracleVersion,getOracleConnection,ErrorSQLRequest
+from Utils import areEquals,checkOracleVersion,ErrorSQLRequest
 from progressbar import *
 from time import sleep
 from sys import exit

@@ -87,21 +87,6 @@ def areEquals(o1,o2):
 		else : return False
 	else : logging.error("Bad comparison in the areEquals function: o1:{0}, o2:{1}".format(type(o1),type(o2)))
 
-def getOracleConnection(args, connectId):
-	'''
-	Return an Oracle object connected to the database thanks to the Oracle connection string (connectId)
-	'''
-	try: 
-		if args['SYSDBA'] == True :	
-			return cx_Oracle.connect(connectId, mode=cx_Oracle.SYSDBA)
-		elif args['SYSOPER'] == True :	
-			return cx_Oracle.connect(connectId, mode=cx_Oracle.SYSOPER)
-		else :
-			return cx_Oracle.connect(connectId)
-	except Exception as e:
-		logging.error("Impossible to connect to the database: {0}".format(str(e)))
-		exit(-1)
-
 def configureLogging(args):
 	'''
 	Configure le logging

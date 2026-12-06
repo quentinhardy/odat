@@ -114,7 +114,7 @@ class CVE_2012_3137 ():
 		connString = odc.__generateConnectionString__(username=user, password="aaaa")
 		try:
 			logging.debug("Connecting with {0}".format(connString))
-			cx_Oracle.connect(connString)
+			cx_Oracle.connect(user=odc.args['dbUser'], password=odc.args['dbPassword'], dsn=odc.args['dsn'])
 		except Exception as e:
 			logging.debug("Of course, impossible to connect: {0}".format(e))
 

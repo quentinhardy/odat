@@ -89,7 +89,7 @@ __Standalone version__ exists in order to don't have need to install dependencie
 The ODAT standalone has been generated thanks to *pyinstaller*.
 
 If you want to have the __development version__ installed on your computer, these following tools and dependencies are needed:
-* Langage: Python 3
+* Langage: Python 3 (tested with Python 3.10; Python >= 3.12 not supported yet)
 * Oracle dependancies: 
   * Instant Oracle basic
   * Instant Oracle sdk
@@ -98,7 +98,7 @@ If you want to have the __development version__ installed on your computer, thes
   * passlib
   * pycrypto
   * python-scapy
-  * python-libnmap (new from python 5.1)    
+  * python-libnmap (new from ODAT 5.1)    
   * colorlog (recommended)
   * termcolor (recommended)
   * argcomplete (recommended)

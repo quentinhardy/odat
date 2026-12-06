@@ -244,7 +244,7 @@ class OracleDatabase:
         - options: callproc parameters (see http://cx-oracle.readthedocs.org/en/latest/cursor.html)
         Return True if no error. Otherwise returns Exception (ErrorSQLRequest)
         '''
-        cursor = cx_Oracle.Cursor(self.args['dbcon'])
+        cursor = self.args['dbcon'].cursor()
         try:
             if options == None :
                 cursor.callproc(proc)
@@ -262,7 +262,7 @@ class OracleDatabase:
         Execute the request containing dbms_output  
         '''
         responsedata = ""
-        cursor = cx_Oracle.Cursor(self.args['dbcon'])
+        cursor = self.args['dbcon'].cursor()
         try :       
             cursor.callproc("dbms_output.enable")
             try:

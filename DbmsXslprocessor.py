@@ -66,7 +66,7 @@ class DbmsXslprocessor (DirectoryManagement):
 		self.__setDirectoryName__()
 		status = self.__createOrRemplaceDirectory__(remotePath)
 		if isinstance(status, Exception): return status
-		cursor = cx_Oracle.Cursor(self.args['dbcon'])
+		cursor = self.args['dbcon'].cursor()
 		cursor.callproc("dbms_output.enable")
 		try:
 			cursor.execute(READ2CLOB_GET_FILE.format(self.directoryName, remoteNameFile))

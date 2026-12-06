@@ -462,7 +462,7 @@ class OracleDatabase:
         '''
         Return True if remote database version is 11g or higher
         '''
-        if self.isDBVersion('11.') or self.isDBVersion('12.') or self.isDBVersion('18.') or self.isDBVersion('19.'):
+        if self.isDBVersion('11.') or self.isDBVersion('12.') or self.isDBVersion('18.') or self.isDBVersion('19.') or self.isDBVersion('21.') or self.isDBVersion('23.'):
             return True
         else:
             return False
@@ -471,7 +471,7 @@ class OracleDatabase:
         '''
         Return True if remote database version is 12c or higher
         '''
-        if self.isDBVersion('12.') or self.isDBVersion('18.') or self.isDBVersion('19.'):
+        if self.isDBVersion('12.') or self.isDBVersion('18.') or self.isDBVersion('19.') or self.isDBVersion('21.') or self.isDBVersion('23.'):
             return True
         else:
             return False

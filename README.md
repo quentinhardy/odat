@@ -89,7 +89,7 @@ __Standalone version__ exists in order to don't have need to install dependencie
 The ODAT standalone has been generated thanks to *pyinstaller*.
 
 If you want to have the __development version__ installed on your computer, these following tools and dependencies are needed:
-* Langage: Python 3 (tested with Python 3.10 and 3.14; the *tnspoison* module requires Python <= 3.11 for the moment)
+* Langage: Python 3 (tested with Python 3.10 and 3.14)
 * Oracle dependancies: 
   * Instant Oracle basic
   * Instant Oracle sdk

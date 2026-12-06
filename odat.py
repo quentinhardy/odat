@@ -481,7 +481,7 @@ def main():
 	PPoutput = argparse.ArgumentParser(add_help=False,formatter_class=myFormatterClass)
 	PPoutput._optionals.title = "output configurations"
 	PPoutput.add_argument('--no-color', dest='no-color', required=False, action='store_true', help='no color for output')
-	PPoutput.add_argument('--output-file',dest='outputFile',default=None,required=False,help='save results in this file')
+	PPoutput.add_argument('--output-file',dest='outputFile',default=None,required=False,help='save output (results and logs, without colors) in this file. The file is overwritten')
 	#1.3- Parent parser: all option
 	PPallModule = argparse.ArgumentParser(add_help=False,formatter_class=myFormatterClass)
 	PPallModule._optionals.title = "all module options"

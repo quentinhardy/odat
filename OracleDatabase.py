@@ -37,7 +37,6 @@ class OracleDatabase:
         self.ERROR_ACCOUNT_LOCKED = "ORA-28000: "
         self.ERROR_SERVICE_HANDLER = "ORA-12519" #TNS:no appropriate service handler found
         self.encoding = args['encoding']
-        self.nencoding = args['encoding']
 
     def __generateConnectionString__(self, username=None, password=None):
         '''
@@ -60,60 +59,33 @@ class OracleDatabase:
             logging.critical("serviceName and sid are empty for generating a connection string")
         if 'serviceName' in self.args and  self.args['serviceName'] != None:
             logging.debug("TNS Connection string mode enabled and SERVICE NAME used for connection string")
-            self.args['connectionStr'] = "{0}/{1}@(DESCRIPTION=(ADDRESS_LIST=(ADDRESS=(PROTOCOL=TCP)(Host={2})(Port={3})))(CONNECT_DATA=(SERVICE_NAME={4})))".format(user,
-                                                                                                                                                                     pwd,
-                                                                                                                                                                     self.args['server'],
-                                                                                                                                                                     self.args['port'],
-                                                                                                                                                                     self.args['serviceName'])
+            connectData = "SERVICE_NAME={0}".format(self.args['serviceName'])
         else:
             logging.debug("TNS Connection string mode enabled and SID used for connection string")
-            self.args['connectionStr'] = "{0}/{1}@(DESCRIPTION=(ADDRESS_LIST=(ADDRESS=(PROTOCOL=TCP)(Host={2})(Port={3})))(CONNECT_DATA=(SID={4})))".format(user,
-                                                                                                                                                            pwd,
-                                                                                                                                                            self.args['server'],
-                                                                                                                                                            self.args['port'],
-                                                                                                                                                            self.args['sid'])
+            connectData = "SID={0}".format(self.args['sid'])
+        #user, password and dsn are given separately to the driver (python-oracledb does not accept user/password@dsn)
+        self.args['dsn'] = "(DESCRIPTION=(ADDRESS_LIST=(ADDRESS=(PROTOCOL=TCP)(Host={0})(Port={1})))(CONNECT_DATA=({2})))".format(self.args['server'], self.args['port'], connectData)
+        self.args['dbUser'], self.args['dbPassword'] = user, pwd
+        self.args['connectionStr'] = "{0}/{1}@{2}".format(user, pwd, self.args['dsn'])
         logging.debug('Oracle connection string: {0}'.format(self.args['connectionStr']))
         return self.args['connectionStr']
     
-    def connection(self,threaded =True, stopIfError=False, encoding=None, nencoding=None):
+    def connection(self,threaded =True, stopIfError=False):
         '''
         Connection to the database
-        'The threaded argument is expected to be a boolean expression which indicates whether or not Oracle
-        should use the mode OCI_THREADED to wrap accesses to connections with a mutex. Doing so in single threaded
-        applications imposes a performance penalty of about 10-15% which is why the default is False.'
         If stopIfError == True, stop if connection error
-
-        The 'encoding' parameter affects character data such as VARCHAR2 and CLOB columns ("UTF-8" by default).
-        The 'nencoding' parameter affects “National Character” data such as NVARCHAR2 and NCLOB ("UTF-8" by default).
+        threaded: not used anymore (python-oracledb is always thread safe), kept for compatibility
+        Character data is always UTF-8 (default of cx_Oracle >= 8 and python-oracledb)
         '''
-        if encoding == None:
-            encoding = self.encoding
-        if nencoding == None:
-            nencoding =self.nencoding
-        logging.debug("Connection encoding set to {0}/{1}".format(repr(encoding), repr(nencoding)))
-        try: 
+        try:
+            mode = {}
             if self.args['SYSDBA'] == True :
                 logging.debug("Connecting as SYSDBA to the database")
-                # user parameter is assumed to be a connect string
-                self.args['dbcon'] = cx_Oracle.connect(user=self.args['connectionStr'],
-                                                       mode=cx_Oracle.SYSDBA,
-                                                       threaded=threaded,
-                                                       encoding=encoding,
-                                                       nencoding=nencoding)
-            elif self.args['SYSOPER'] == True : 
+                mode = {'mode': cx_Oracle.SYSDBA}
+            elif self.args['SYSOPER'] == True :
                 logging.debug("Connecting as SYSOPER to the database")
-                # user parameter is assumed to be a connect string
-                self.args['dbcon'] = cx_Oracle.connect(user=self.args['connectionStr'],
-                                                       mode=cx_Oracle.SYSOPER,
-                                                       threaded=threaded,
-                                                       encoding=encoding,
-                                                       nencoding=nencoding)
-            else :
-                # user parameter is assumed to be a connect string
-                self.args['dbcon'] = cx_Oracle.connect(user=self.args['connectionStr'],
-                                                       threaded=threaded,
-                                                       encoding=encoding,
-                                                       nencoding=nencoding)
+                mode = {'mode': cx_Oracle.SYSOPER}
+            self.args['dbcon'] = cx_Oracle.connect(user=self.args['dbUser'], password=self.args['dbPassword'], dsn=self.args['dsn'], **mode)
             self.args['dbcon'].autocommit = True
             if self.remoteOS == '' or self.oracleDatabaseversion=='' : self.loadInformationRemoteDatabase()
             return True

@@ -99,8 +99,7 @@ class CVE_2012_3137 ():
 								if salt != [] : 
 									salt = salt[0][2:]
 									logging.info ("We have captured the salt: {0}".format(salt))
-						finally:
-							return True
+						return True
 			return False
 		self.__resetSessionKeyValueAndSalt__()
 		scapyall.sniff(filter="tcp and host {0} and port {1}".format(ip,port), count=self.MAX_PACKET_TO_CAPTURE, timeout=self.TIMEOUT, stop_filter=customAction,store=False)

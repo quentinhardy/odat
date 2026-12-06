@@ -446,6 +446,10 @@ def configureLogging(args):
 	root = logging.getLogger()
 	root.setLevel(level)
 	root.addHandler(stream)
+	if args.get('outputFile') != None:
+		fileStream = logging.StreamHandler(sys.stdout.file) #file opened by Tee (--output-file)
+		fileStream.setFormatter(logging.Formatter(logformatNoColor, datefmt=datefmt))
+		root.addHandler(fileStream)
 
 def main():
 	#Parse Args

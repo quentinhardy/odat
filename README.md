@@ -89,14 +89,15 @@ __Standalone version__ exists in order to don't have need to install dependencie
 The ODAT standalone has been generated thanks to *pyinstaller*.
 
 If you want to have the __development version__ installed on your computer, these following tools and dependencies are needed:
-* Langage: Python 3 (tested with Python 3.10; Python >= 3.12 not supported yet)
+* Langage: Python 3 (tested with Python 3.10 and 3.14; the *tnspoison* module requires Python <= 3.11 for the moment)
 * Oracle dependancies: 
   * Instant Oracle basic
   * Instant Oracle sdk
 * Python libraries: 
-  * cx_Oracle
+  * oracledb (python-oracledb, replaces cx_Oracle)
   * passlib
-  * pycrypto
+  * pycryptodome (replaces pycrypto)
+  * openpyxl
   * python-scapy
   * python-libnmap (new from ODAT 5.1)    
   * colorlog (recommended)
@@ -107,7 +108,7 @@ If you want to have the __development version__ installed on your computer, thes
 Installation (for development version) - Recommened
 ====
 
-This section explains how to install the Oracle Instant Client, _cx_Oracle_ and the other Python libraries that the development version of ODAT needs on Ubuntu. The packages are installed directly into your chosen Python interpreter, not into a virtual environment.
+This section explains how to install the Oracle Instant Client, _python-oracledb_ and the other Python libraries that the development version of ODAT needs on Ubuntu. The packages are installed directly into your chosen Python interpreter, not into a virtual environment.
 
 * Clone the repository to get the ODAT source code:
 ```bash
@@ -163,23 +164,21 @@ export PATH=${ORACLE_HOME}bin:$PATH
 sudo ldconfig
 ```
 
-* Install *CX_Oracle*
+* Install *python-oracledb*
 ```bash
-sudo -s
-source /etc/profile
-pip3 install cx_Oracle
+pip3 install oracledb
 ```
 
 * Test if all is good:
 ```bash
-python3 -c 'import cx_Oracle' 
+python3 -c 'import oracledb; oracledb.init_oracle_client(); print(oracledb.clientversion())'
 ```
 > This command should *just return* without errors.
 
 * Install some python libraries:
 ```bash
 sudo apt-get install python3-scapy
-sudo pip3 install colorlog termcolor pycrypto passlib python-libnmap
+sudo pip3 install colorlog termcolor pycryptodome passlib python-libnmap openpyxl
 sudo pip3 install argcomplete && sudo activate-global-python-argcomplete
 ```
 

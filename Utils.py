@@ -11,7 +11,7 @@ if os.name == 'nt':
 	import ntpath
 from subprocess import STDOUT, Popen, PIPE
 from socket import inet_aton
-import os, random, string
+import os, random, string, shutil, sys
 
 def generateUniqueNameFile ():
 	'''
@@ -216,10 +216,20 @@ def checkOptionsGivenByTheUser(args,operationsAllowed,checkSID=True,checkAccount
 
 def getScreenSize ():
 	'''
-	Returns screen size (columns, lines)
+	Returns screen size (lines, columns)
+	Works when stdout is not a terminal (pipe, redirection to a file, tee, etc):
+	tries stdout, stderr then stdin. If none of them is a terminal,
+	uses COLUMNS/LINES env variables or 80x24 by default (shutil.get_terminal_size()).
 	'''
-	size = os.get_terminal_size()
-	return (size.lines, size.columns)
+	for aStream in (sys.__stdout__, sys.__stderr__, sys.__stdin__):
+		try:
+			size = os.get_terminal_size(aStream.fileno())
+			if size.columns > 0 and size.lines > 0:
+				return (size.lines, size.columns)
+		except (AttributeError, ValueError, OSError):
+			continue
+	size = shutil.get_terminal_size(fallback=(80, 24))
+	return (size.lines if size.lines > 0 else 24, size.columns if size.columns > 0 else 80)
 	
 def stringToLinePadded(string, padValue=" "):
 	'''

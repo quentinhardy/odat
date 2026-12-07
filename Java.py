@@ -341,6 +341,35 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSFindFile" AS
 		self.SOURCE_DROP_FIND_CLASS = "DROP JAVA SOURCE \"OSFindFile\""
 		self.SOURCE_DROP_FIND_RAW = "DROP FUNCTION osfind_raw"
 		self.SOURCE_DROP_FIND_FUNCTION = "DROP FUNCTION osfind"
+		# List filesystem roots with java.io.File.listRoots() (runs inside the JVM; no OS command). On
+		# Windows this is the list of drive letters (C:\ D:\ ...), on Linux just "/". Each root's read/dir
+		# flags are probed independently ("?" if denied). listRoots() is Java 1.2, so it works on 11.1.
+		self.SOURCE_DRIVES_CLASS = r"""
+CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSListRoots" AS
+  import java.io.*;
+  public class OSListRoots {
+	public static String list() {
+	  try {
+		File[] roots = File.listRoots();
+		if (roots == null) { return ""; }
+		StringBuffer sb = new StringBuffer();
+		for (int i = 0; i < roots.length; i++) {
+		  File r = roots[i];
+		  String path, read = "?", dir = "?";
+		  try { path = r.getAbsolutePath(); } catch (Exception e) { path = r.getPath(); }
+		  try { read = r.canRead() ? "r" : "-"; } catch (Exception e) {}
+		  try { dir = r.isDirectory() ? "d" : "-"; } catch (Exception e) {}
+		  sb.append(dir + read + "\t" + path + "\n");
+		}
+		return sb.toString();
+	  } catch (Exception ex) {
+		return "Exception: " + ex.getMessage();
+	  }
+	}
+  }"""
+		self.SOURCE_DRIVES_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osdrives RETURN VARCHAR2 AS LANGUAGE JAVA NAME 'OSListRoots.list () return java.lang.String';"
+		self.SOURCE_DROP_DRIVES_CLASS = "DROP JAVA SOURCE \"OSListRoots\""
+		self.SOURCE_DROP_DRIVES_FUNCTION = "DROP FUNCTION osdrives"
 		self.LINUX_CMD_ERROR = 'No such file or directory'
 		self.JAVA_SESSION_CLEARED = "Java session state cleared"
 		
@@ -934,6 +963,63 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSFindFile" AS
 		self.deleteClassAndFunctionToFind()
 		return result
 
+	def createClassAndFunctionToDrives(self):
+		'''
+		CREATE AND COMPILE the OSListRoots JAVA CLASS and the function to call it
+		'''
+		logging.info("Create and compile the java class to list filesystem roots")
+		status = self.__execPLSQL__(self.SOURCE_DRIVES_CLASS)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create and compile the java class: {0}".format(self.cleanError(status)))
+			return status
+		status = self.__execPLSQL__(self.SOURCE_DRIVES_CREATE_FUNCTION)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create function to call java: {0}".format(self.cleanError(status)))
+			return status
+		return True
+
+	def deleteClassAndFunctionToDrives(self):
+		'''
+		Delete the OSListRoots JAVA CLASS and the created function
+		'''
+		logging.info("Delete the PL/SQL function and java class created for drives")
+		status = self.__execPLSQL__(self.SOURCE_DROP_DRIVES_FUNCTION)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the function: {0}".format(self.cleanError(status)))
+		status = self.__execPLSQL__(self.SOURCE_DROP_DRIVES_CLASS)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the class: {0}".format(self.cleanError(status)))
+			return status
+		return True
+
+	def listDrives(self, printResponse=True):
+		'''
+		List filesystem roots (drive letters on Windows, "/" on Linux) using java.io.File.listRoots()
+		(no OS command). Returns the listing string, '' when none, or an Exception.
+		'''
+		status = self.createClassAndFunctionToDrives()
+		if status != True:
+			self.args['print'].badNews("Impossible to use the JAVA library to list drives: {0}".format(str(status)))
+			return status
+		result = None
+		cursor = self.args['dbcon'].cursor()
+		try:
+			result = cursor.callfunc('osdrives', str, [])
+			if result == None or result == '':
+				self.args['print'].unknownNews("No filesystem root returned")
+				result = ''
+			elif result.startswith("Exception"):
+				self.args['print'].badNews("Impossible to list drives: {0}".format(result))
+			elif printResponse == True:
+				self.args['print'].printOSCmdOutput(result)
+		except Exception as e:
+			self.args['print'].badNews("Impossible to list drives: {0}".format(self.cleanError(e)))
+			result = e
+		finally:
+			cursor.close()
+		self.deleteClassAndFunctionToDrives()
+		return result
+
 	def __runOSCmd__ (self, cmd, printResponse=True, retryNb=1):
 		'''
 		Run a OS command
@@ -1140,7 +1226,7 @@ def runjavaModule(args):
 	Run the JAVA module
 	'''
 	status = True
-	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "info", "rm", "stat", "mkdir", "find", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
+	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "info", "rm", "stat", "mkdir", "find", "drives", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
 	java = Java(args)
 	status = java.connection(stopIfError=True)
 	if args['test-module'] == True :
@@ -1185,6 +1271,10 @@ def runjavaModule(args):
 	if args['find'] != None:
 		args['print'].title("Find `{0}` under `{1}` on the {2} server (java.io.File)".format(args['find'][1],args['find'][0],args['server']))
 		status = java.findFile(startDir=args['find'][0], pattern=args['find'][1], printResponse=True)
+	#Option 1j: list filesystem roots (drives) with java.io.File (no OS command executed)
+	if args['drives'] == True:
+		args['print'].title("List filesystem roots (drives) on the {0} server (java.io.File.listRoots)".format(args['server']))
+		status = java.listDrives(printResponse=True)
 	#Option 2: shell
 	if args['shell'] == True:
 		args['print'].title("Try to give you a pseudo shell to the {0} server".format(args['server']))

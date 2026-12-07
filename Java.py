@@ -26,12 +26,13 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSCommand" AS
 	  try {
 		String[] finalCommand;
 		if (System.getProperty("os.name").toLowerCase().indexOf("windows") != -1) {
-		  String systemRootvariable;
-		  try { systemRootvariable = System.getenv("SystemRoot"); }
-		  catch (ClassCastException e) {
-			systemRootvariable = System.getProperty("SystemRoot");
-		  }
-		  finalCommand = new String[]{ systemRootvariable + "\\system32\\cmd.exe", "/y", "/c", command };
+		  // Use the command interpreter from %ComSpec% (its canonical full path), and
+		  // fall back to "cmd.exe" (resolved via PATH). Do NOT build the path from
+		  // %SystemRoot%: that variable is often null in the Oracle JVM, which produced
+		  // "null\system32\cmd.exe" and a silently empty result.
+		  String comSpec = System.getenv("ComSpec");
+		  if (comSpec == null || comSpec.length() == 0) { comSpec = "cmd.exe"; }
+		  finalCommand = new String[]{ comSpec, "/c", command };
 		} else { // Linux or Unix
 		  finalCommand = new String[]{ "/bin/sh", "-c", command };
 		}
@@ -156,8 +157,10 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSCommand" AS
 				logging.info("Run again the OS command...")
 				return  self.__runOSCmd__ (cmd=cmd, printResponse=printResponse, retryNb=retryNb-1)
 			return data
-		if data[0][0] == None : 
-			logging.info('The system command output is empty')
+		if data[0][0] == None :
+			logging.warning('The system command returned no output. It may have produced none, or failed (e.g. command not found, or execution not permitted by the Oracle JVM).')
+			if printResponse == True :
+				self.args['print'].unknownNews("The command returned no output (it may have produced none, or failed to run)")
 			return ''
 		else : 
 			blobAsString = data[0][0].read()

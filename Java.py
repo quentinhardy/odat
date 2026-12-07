@@ -261,6 +261,27 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSStatFile" AS
 		self.SOURCE_STAT_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osstat (p_path IN VARCHAR2) RETURN VARCHAR2 AS LANGUAGE JAVA NAME 'OSStatFile.stat (java.lang.String) return java.lang.String';"
 		self.SOURCE_DROP_STAT_CLASS = "DROP JAVA SOURCE \"OSStatFile\""
 		self.SOURCE_DROP_STAT_FUNCTION = "DROP FUNCTION osstat"
+		# Create a remote directory (and any missing parents) with java.io.File.mkdirs() (runs inside the
+		# JVM; no OS command). Needs FilePermission "write" on the path. mkdirs() returns false when the
+		# dir already exists or cannot be created; a denied permission raises a SecurityException.
+		self.SOURCE_MKDIR_CLASS = r"""
+CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSMakeDir" AS
+  import java.io.*;
+  public class OSMakeDir {
+	public static String make(String path) {
+	  try {
+		File f = new File(path);
+		if (f.exists()) { return f.isDirectory() ? "EXISTS_DIR" : "EXISTS_FILE"; }
+		boolean ok = f.mkdirs();
+		return ok ? "OK" : "FAILED_DENIED_OR_BAD_PARENT";
+	  } catch (Exception ex) {
+		return "Exception: " + ex.getMessage();
+	  }
+	}
+  }"""
+		self.SOURCE_MKDIR_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osmkdir (p_path IN VARCHAR2) RETURN VARCHAR2 AS LANGUAGE JAVA NAME 'OSMakeDir.make (java.lang.String) return java.lang.String';"
+		self.SOURCE_DROP_MKDIR_CLASS = "DROP JAVA SOURCE \"OSMakeDir\""
+		self.SOURCE_DROP_MKDIR_FUNCTION = "DROP FUNCTION osmkdir"
 		self.LINUX_CMD_ERROR = 'No such file or directory'
 		self.JAVA_SESSION_CLEARED = "Java session state cleared"
 		
@@ -717,6 +738,70 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSStatFile" AS
 		self.deleteClassAndFunctionToStat()
 		return result
 
+	def createClassAndFunctionToMkdir(self):
+		'''
+		CREATE AND COMPILE the OSMakeDir JAVA CLASS and the function to call it
+		'''
+		logging.info("Create and compile the java class to make directories")
+		status = self.__execPLSQL__(self.SOURCE_MKDIR_CLASS)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create and compile the java class: {0}".format(self.cleanError(status)))
+			return status
+		status = self.__execPLSQL__(self.SOURCE_MKDIR_CREATE_FUNCTION)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create function to call java: {0}".format(self.cleanError(status)))
+			return status
+		return True
+
+	def deleteClassAndFunctionToMkdir(self):
+		'''
+		Delete the OSMakeDir JAVA CLASS and the created function
+		'''
+		logging.info("Delete the PL/SQL function and java class created for mkdir")
+		status = self.__execPLSQL__(self.SOURCE_DROP_MKDIR_FUNCTION)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the function: {0}".format(self.cleanError(status)))
+		status = self.__execPLSQL__(self.SOURCE_DROP_MKDIR_CLASS)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the class: {0}".format(self.cleanError(status)))
+			return status
+		return True
+
+	def makeDirectory(self, remotePath):
+		'''
+		Create a remote directory (and any missing parents) using java.io.File.mkdirs() (no OS command).
+		Needs java.io.FilePermission "<path>", "write". Returns True on success, else False/Exception.
+		'''
+		status = self.createClassAndFunctionToMkdir()
+		if status != True:
+			self.args['print'].badNews("Impossible to use the JAVA library to create a directory: {0}".format(str(status)))
+			return status
+		ok = False
+		cursor = self.args['dbcon'].cursor()
+		try:
+			res = cursor.callfunc('osmkdir', str, [remotePath])
+			if res == "OK":
+				self.args['print'].goodNews("Created the directory `{0}` on the {1} server".format(remotePath, self.args['server']))
+				ok = True
+			elif res == "EXISTS_DIR":
+				self.args['print'].unknownNews("Nothing to do: `{0}` already exists and is a directory".format(remotePath))
+			elif res == "EXISTS_FILE":
+				self.args['print'].badNews("Impossible to create `{0}`: a file (not a directory) already exists at this path".format(remotePath))
+			elif res == "FAILED_DENIED_OR_BAD_PARENT":
+				self.args['print'].badNews("Impossible to create `{0}`: the write permission is not granted, or a parent path is invalid".format(remotePath))
+			elif res != None and res.startswith("Exception") and "java.security" in res:
+				self.args['print'].badNews("Impossible to create `{0}` (not permitted): {1}".format(remotePath, res))
+				self.args['print'].printImportantNotice("To allow it, a privileged user can run: exec DBMS_JAVA.GRANT_PERMISSION('{0}', 'SYS:java.io.FilePermission', '{1}', 'write');".format(self.args['user'].upper(), remotePath))
+			else:
+				self.args['print'].badNews("Impossible to create `{0}`: {1}".format(remotePath, res))
+		except Exception as e:
+			self.args['print'].badNews("Impossible to create `{0}`: {1}".format(remotePath, self.cleanError(e)))
+			ok = e
+		finally:
+			cursor.close()
+		self.deleteClassAndFunctionToMkdir()
+		return ok
+
 	def __runOSCmd__ (self, cmd, printResponse=True, retryNb=1):
 		'''
 		Run a OS command
@@ -923,7 +1008,7 @@ def runjavaModule(args):
 	Run the JAVA module
 	'''
 	status = True
-	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "info", "rm", "stat", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
+	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "info", "rm", "stat", "mkdir", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
 	java = Java(args)
 	status = java.connection(stopIfError=True)
 	if args['test-module'] == True :
@@ -960,6 +1045,10 @@ def runjavaModule(args):
 	if args['stat'] != None:
 		args['print'].title("Stat `{0}` on the {1} server (java.io.File)".format(args['stat'],args['server']))
 		status = java.statFile(remotePath=args['stat'], printResponse=True)
+	#Option 1h: create a remote directory with java.io.File (no OS command executed)
+	if args['mkdir'] != None:
+		args['print'].title("Create the directory `{0}` on the {1} server (java.io.File.mkdirs)".format(args['mkdir'],args['server']))
+		status = java.makeDirectory(remotePath=args['mkdir'])
 	#Option 2: shell
 	if args['shell'] == True:
 		args['print'].title("Try to give you a pseudo shell to the {0} server".format(args['server']))

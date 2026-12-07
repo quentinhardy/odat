@@ -93,17 +93,7 @@ If you want to have the __development version__ installed on your computer, thes
 * Oracle dependancies: 
   * Instant Oracle basic
   * Instant Oracle sdk
-* Python libraries: 
-  * oracledb (python-oracledb, replaces cx_Oracle)
-  * passlib
-  * pycryptodome (replaces pycrypto)
-  * openpyxl
-  * python-scapy
-  * python-libnmap (new from ODAT 5.1)    
-  * colorlog (recommended)
-  * termcolor (recommended)
-  * argcomplete (recommended)
-  * pyinstaller (recommended)
+* Python libraries, see `requirements.txt`: 
 
 Installation (for development version) - Recommened
 ====
@@ -175,12 +165,25 @@ python3 -c 'import oracledb; oracledb.init_oracle_client(); print(oracledb.clien
 ```
 > This command should *just return* without errors.
 
-* Install some python libraries:
+* Install the python libraries. The simplest way is to use the provided `requirements.txt`:
+```bash
+pip3 install -r requirements.txt
+```
+
+> **Important:** install the libraries into the *same* Python interpreter that runs `odat.py`.
+> If you use a virtualenv, activate it and start ODAT with `python odat.py` (not `./odat.py`),
+> because the `odat.py` shebang points at the system Python and would otherwise bypass the venv
+> (this is the usual cause of `ModuleNotFoundError: No module named 'Crypto'`).
+
+Or install them one by one (equivalent to the file above):
 ```bash
 sudo apt-get install python3-scapy
-sudo pip3 install colorlog termcolor pycryptodome passlib python-libnmap openpyxl
+sudo pip3 install oracledb pycryptodome passlib python-libnmap openpyxl colorlog termcolor
 sudo pip3 install argcomplete && sudo activate-global-python-argcomplete
 ```
+`scapy`, `colorlog`, `termcolor` and `argcomplete` are optional (ODAT runs without them and the
+related features degrade gracefully); `oracledb`, `pycryptodome`, `passlib`, `python-libnmap` and
+`openpyxl` are required.
 
 * Download and install the __development__ version of pyinstaller (http://www.pyinstaller.org/) for python 3.
 ```bash

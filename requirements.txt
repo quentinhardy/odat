@@ -1,0 +1,16 @@
+# ODAT Python dependencies
+# Install into the SAME interpreter that runs odat.py:
+#     python3 -m pip install -r requirements.txt
+
+# --- Required ---
+oracledb>=2.0.0          # python-oracledb (replaces cx_Oracle); thick mode by default
+pycryptodome>=3.0.0      # provides the 'Crypto' module (replaces pycrypto)
+passlib>=1.7.0           # Oracle password hashing (CVE_XXXX_YYYY module)
+python-libnmap>=0.7.0    # NmapParser, for the --nmap-file option
+openpyxl>=3.0.0          # XLSX report output
+
+# --- Optional (ODAT runs without them; related features degrade gracefully) ---
+scapy>=2.5.0             # only for the CVE_2012_3137 module (session-key sniffing)
+colorlog>=6.0.0          # colored log output
+termcolor>=2.0.0         # colored console output
+argcomplete>=3.0.0       # shell tab-completion

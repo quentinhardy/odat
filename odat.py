@@ -567,6 +567,7 @@ def main():
 	PPjava = argparse.ArgumentParser(add_help=False,formatter_class=myFormatterClass)
 	PPjava._optionals.title = "java commands"
 	PPjava.add_argument('--exec',dest='exec',default=None,required=False,help='execute a system command on the remote system')
+	PPjava.add_argument('--ls',dest='ls',default=None,required=False,metavar='remotePath',help='list files/folders in a remote directory using java.io.File (no OS command executed)')
 	PPjava.add_argument('--shell',dest='shell',action='store_true',required=False,help='get a shell on the remote system')
 	PPjava.add_argument('--allow-sh',dest='allowShJava',action='store_true',required=False,help='Allow executing /bin/sh for current user for java')
 	PPjava.add_argument('--path-shell',dest='path-shell',default="/bin/sh",required=False,help='specify path to shell (default: %(default)s)')

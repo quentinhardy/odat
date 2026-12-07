@@ -226,6 +226,41 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSRemoveFile" AS
 		self.SOURCE_RM_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osrm (p_path IN VARCHAR2) RETURN VARCHAR2 AS LANGUAGE JAVA NAME 'OSRemoveFile.remove (java.lang.String) return java.lang.String';"
 		self.SOURCE_DROP_RM_CLASS = "DROP JAVA SOURCE \"OSRemoveFile\""
 		self.SOURCE_DROP_RM_FUNCTION = "DROP FUNCTION osrm"
+		# Metadata of one path with java.io.File (runs inside the JVM; no OS command). Read-only, so
+		# the read FilePermission is enough (like --ls). Each attribute is probed independently so one
+		# denied SecurityException does not abort the rest ("?" is shown). Only Java 1.5 APIs are used
+		# (no canExecute(), which is Java 6+) so it works from Oracle 11.1 to 21c.
+		self.SOURCE_STAT_CLASS = r"""
+CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSStatFile" AS
+  import java.io.*;
+  import java.util.Date;
+  public class OSStatFile {
+	private static String probe(File f, String what) {
+	  try {
+		if (what.equals("absolutePath")) return f.getAbsolutePath();
+		if (what.equals("exists")) return String.valueOf(f.exists());
+		if (what.equals("type")) return f.isDirectory() ? "directory" : (f.isFile() ? "file" : "other");
+		if (what.equals("size")) return String.valueOf(f.length());
+		if (what.equals("lastModified")) { long m = f.lastModified(); return m == 0 ? "?" : (m + " (" + new Date(m).toString() + ")"); }
+		if (what.equals("readable")) return String.valueOf(f.canRead());
+		if (what.equals("writable")) return String.valueOf(f.canWrite());
+		if (what.equals("hidden")) return String.valueOf(f.isHidden());
+		return "?";
+	  } catch (Exception e) { return "?"; }
+	}
+	public static String stat(String path) {
+	  File f = new File(path);
+	  String[] keys = {"absolutePath","exists","type","size","lastModified","readable","writable","hidden"};
+	  StringBuffer sb = new StringBuffer();
+	  for (int i = 0; i < keys.length; i++) {
+		sb.append(keys[i] + " = " + probe(f, keys[i]) + "\n");
+	  }
+	  return sb.toString();
+	}
+  }"""
+		self.SOURCE_STAT_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osstat (p_path IN VARCHAR2) RETURN VARCHAR2 AS LANGUAGE JAVA NAME 'OSStatFile.stat (java.lang.String) return java.lang.String';"
+		self.SOURCE_DROP_STAT_CLASS = "DROP JAVA SOURCE \"OSStatFile\""
+		self.SOURCE_DROP_STAT_FUNCTION = "DROP FUNCTION osstat"
 		self.LINUX_CMD_ERROR = 'No such file or directory'
 		self.JAVA_SESSION_CLEARED = "Java session state cleared"
 		
@@ -629,6 +664,59 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSRemoveFile" AS
 		self.deleteClassAndFunctionToRemove()
 		return ok
 
+	def createClassAndFunctionToStat(self):
+		'''
+		CREATE AND COMPILE the OSStatFile JAVA CLASS and the function to call it
+		'''
+		logging.info("Create and compile the java class to stat files")
+		status = self.__execPLSQL__(self.SOURCE_STAT_CLASS)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create and compile the java class: {0}".format(self.cleanError(status)))
+			return status
+		status = self.__execPLSQL__(self.SOURCE_STAT_CREATE_FUNCTION)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create function to call java: {0}".format(self.cleanError(status)))
+			return status
+		return True
+
+	def deleteClassAndFunctionToStat(self):
+		'''
+		Delete the OSStatFile JAVA CLASS and the created function
+		'''
+		logging.info("Delete the PL/SQL function and java class created for stat")
+		status = self.__execPLSQL__(self.SOURCE_DROP_STAT_FUNCTION)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the function: {0}".format(self.cleanError(status)))
+		status = self.__execPLSQL__(self.SOURCE_DROP_STAT_CLASS)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the class: {0}".format(self.cleanError(status)))
+			return status
+		return True
+
+	def statFile(self, remotePath, printResponse=True):
+		'''
+		Show metadata of a remote path (type, size, lastModified, readable/writable, etc.) using
+		java.io.File (no OS command). Read-only: the read FilePermission is enough (like --ls).
+		Returns the metadata string or an Exception.
+		'''
+		status = self.createClassAndFunctionToStat()
+		if status != True:
+			self.args['print'].badNews("Impossible to use the JAVA library to stat a file: {0}".format(str(status)))
+			return status
+		result = None
+		cursor = self.args['dbcon'].cursor()
+		try:
+			result = cursor.callfunc('osstat', str, [remotePath])
+			if printResponse == True and result != None:
+				self.args['print'].printOSCmdOutput(result)
+		except Exception as e:
+			self.args['print'].badNews("Impossible to stat `{0}`: {1}".format(remotePath, self.cleanError(e)))
+			result = e
+		finally:
+			cursor.close()
+		self.deleteClassAndFunctionToStat()
+		return result
+
 	def __runOSCmd__ (self, cmd, printResponse=True, retryNb=1):
 		'''
 		Run a OS command
@@ -835,7 +923,7 @@ def runjavaModule(args):
 	Run the JAVA module
 	'''
 	status = True
-	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "info", "rm", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
+	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "info", "rm", "stat", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
 	java = Java(args)
 	status = java.connection(stopIfError=True)
 	if args['test-module'] == True :
@@ -868,6 +956,10 @@ def runjavaModule(args):
 	if args['rm'] != None:
 		args['print'].title("Delete `{0}` on the {1} server (java.io.File.delete)".format(args['rm'],args['server']))
 		status = java.removeFile(remotePath=args['rm'])
+	#Option 1g: show metadata of a remote path with java.io.File (no OS command executed)
+	if args['stat'] != None:
+		args['print'].title("Stat `{0}` on the {1} server (java.io.File)".format(args['stat'],args['server']))
+		status = java.statFile(remotePath=args['stat'], printResponse=True)
 	#Option 2: shell
 	if args['shell'] == True:
 		args['print'].title("Try to give you a pseudo shell to the {0} server".format(args['server']))

@@ -246,9 +246,16 @@ def stringToLinePadded(string, padValue=" "):
 	
 def generateRandomString (length=20):
 	'''
-	Get a Random upper case string
+	Get a Random upper case string.
+	The first character is always a letter so the result is a valid Oracle identifier
+	(Oracle rejects object names starting with a digit, e.g. ORA-00905/ORA-00904).
 	'''
-	return ''.join(random.SystemRandom().choice(string.ascii_uppercase + string.digits) for _ in range(length))
+	rnd = random.SystemRandom()
+	if length <= 0:
+		return ''
+	firstChar = rnd.choice(string.ascii_uppercase)
+	otherChars = ''.join(rnd.choice(string.ascii_uppercase + string.digits) for _ in range(length - 1))
+	return firstChar + otherChars
 
 def getCredentialsFormated(dico):
 	'''

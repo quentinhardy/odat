@@ -203,6 +203,29 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSInfo" AS
 		self.SOURCE_INFO_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osinfo RETURN VARCHAR2 AS LANGUAGE JAVA NAME 'OSInfo.get () return java.lang.String';"
 		self.SOURCE_DROP_INFO_CLASS = "DROP JAVA SOURCE \"OSInfo\""
 		self.SOURCE_DROP_INFO_FUNCTION = "DROP FUNCTION osinfo"
+		# Delete a remote file (or empty directory) with java.io.File.delete() (runs inside the JVM; no
+		# OS command). delete() returns false when the target does not exist or cannot be removed (e.g. a
+		# non-empty directory); a denied FilePermission "delete" raises a SecurityException we return.
+		self.SOURCE_RM_CLASS = r"""
+CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSRemoveFile" AS
+  import java.io.*;
+  public class OSRemoveFile {
+	public static String remove(String path) {
+	  try {
+		File f = new File(path);
+		if (!f.exists()) { return "NOTFOUND"; }
+		boolean wasDir = f.isDirectory();
+		boolean ok = f.delete();
+		if (ok) { return wasDir ? "OK_DIR" : "OK_FILE"; }
+		return wasDir ? "FAILED_DIR_NOT_EMPTY_OR_DENIED" : "FAILED_DENIED_OR_IN_USE";
+	  } catch (Exception ex) {
+		return "Exception: " + ex.getMessage();
+	  }
+	}
+  }"""
+		self.SOURCE_RM_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osrm (p_path IN VARCHAR2) RETURN VARCHAR2 AS LANGUAGE JAVA NAME 'OSRemoveFile.remove (java.lang.String) return java.lang.String';"
+		self.SOURCE_DROP_RM_CLASS = "DROP JAVA SOURCE \"OSRemoveFile\""
+		self.SOURCE_DROP_RM_FUNCTION = "DROP FUNCTION osrm"
 		self.LINUX_CMD_ERROR = 'No such file or directory'
 		self.JAVA_SESSION_CLEARED = "Java session state cleared"
 		
@@ -537,6 +560,75 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSInfo" AS
 		self.deleteClassAndFunctionToInfo()
 		return result
 
+	def createClassAndFunctionToRemove(self):
+		'''
+		CREATE AND COMPILE the OSRemoveFile JAVA CLASS and the function to call it
+		'''
+		logging.info("Create and compile the java class to remove files")
+		status = self.__execPLSQL__(self.SOURCE_RM_CLASS)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create and compile the java class: {0}".format(self.cleanError(status)))
+			return status
+		status = self.__execPLSQL__(self.SOURCE_RM_CREATE_FUNCTION)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create function to call java: {0}".format(self.cleanError(status)))
+			return status
+		return True
+
+	def deleteClassAndFunctionToRemove(self):
+		'''
+		Delete the OSRemoveFile JAVA CLASS and the created function
+		'''
+		logging.info("Delete the PL/SQL function and java class created for remove")
+		status = self.__execPLSQL__(self.SOURCE_DROP_RM_FUNCTION)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the function: {0}".format(self.cleanError(status)))
+		status = self.__execPLSQL__(self.SOURCE_DROP_RM_CLASS)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the class: {0}".format(self.cleanError(status)))
+			return status
+		return True
+
+	def removeFile(self, remotePath):
+		'''
+		Delete a remote file (or empty directory) using java.io.File.delete() (no OS command).
+		Needs java.io.FilePermission "<path>", "delete". Returns True on success, else False/Exception.
+		'''
+		status = self.createClassAndFunctionToRemove()
+		if status != True:
+			self.args['print'].badNews("Impossible to use the JAVA library to remove a file: {0}".format(str(status)))
+			return status
+		result = None
+		ok = False
+		cursor = self.args['dbcon'].cursor()
+		try:
+			res = cursor.callfunc('osrm', str, [remotePath])
+			if res == "OK_FILE":
+				self.args['print'].goodNews("Deleted the file `{0}` on the {1} server".format(remotePath, self.args['server']))
+				ok = True
+			elif res == "OK_DIR":
+				self.args['print'].goodNews("Deleted the (empty) directory `{0}` on the {1} server".format(remotePath, self.args['server']))
+				ok = True
+			elif res == "NOTFOUND":
+				self.args['print'].unknownNews("Nothing to delete: `{0}` does not exist (or is not visible to this user)".format(remotePath))
+			elif res == "FAILED_DIR_NOT_EMPTY_OR_DENIED":
+				self.args['print'].badNews("Impossible to delete the directory `{0}`: it is not empty, or the delete permission is not granted".format(remotePath))
+			elif res == "FAILED_DENIED_OR_IN_USE":
+				self.args['print'].badNews("Impossible to delete the file `{0}`: the delete permission is not granted, or the file is in use".format(remotePath))
+			elif res != None and res.startswith("Exception") and "java.security" in res:
+				self.args['print'].badNews("Impossible to delete `{0}` (not permitted): {1}".format(remotePath, res))
+				self.args['print'].printImportantNotice("To allow it, a privileged user can run: exec DBMS_JAVA.GRANT_PERMISSION('{0}', 'SYS:java.io.FilePermission', '{1}', 'delete');".format(self.args['user'].upper(), remotePath))
+			else:
+				self.args['print'].badNews("Impossible to delete `{0}`: {1}".format(remotePath, res))
+			result = res
+		except Exception as e:
+			self.args['print'].badNews("Impossible to delete `{0}`: {1}".format(remotePath, self.cleanError(e)))
+			result = e
+		finally:
+			cursor.close()
+		self.deleteClassAndFunctionToRemove()
+		return ok
+
 	def __runOSCmd__ (self, cmd, printResponse=True, retryNb=1):
 		'''
 		Run a OS command
@@ -743,7 +835,7 @@ def runjavaModule(args):
 	Run the JAVA module
 	'''
 	status = True
-	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "info", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
+	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "info", "rm", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
 	java = Java(args)
 	status = java.connection(stopIfError=True)
 	if args['test-module'] == True :
@@ -772,6 +864,10 @@ def runjavaModule(args):
 	if args['info'] == True:
 		args['print'].title("Get system information from the {0} server (java.lang.System)".format(args['server']))
 		status = java.getInfo(printResponse=True)
+	#Option 1f: delete a remote file or empty dir with java.io.File (no OS command executed)
+	if args['rm'] != None:
+		args['print'].title("Delete `{0}` on the {1} server (java.io.File.delete)".format(args['rm'],args['server']))
+		status = java.removeFile(remotePath=args['rm'])
 	#Option 2: shell
 	if args['shell'] == True:
 		args['print'].title("Try to give you a pseudo shell to the {0} server".format(args['server']))

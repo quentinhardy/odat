@@ -574,6 +574,7 @@ def main():
 	PPjava.add_argument('--rm',dest='rm',default=None,required=False,metavar='remotePath',help='delete a remote file or empty directory using java.io.File (no OS command executed)')
 	PPjava.add_argument('--stat',dest='stat',default=None,required=False,metavar='remotePath',help='show metadata (type, size, dates, perms) of a remote path using java.io.File (no OS command executed)')
 	PPjava.add_argument('--mkdir',dest='mkdir',default=None,required=False,metavar='remotePath',help='create a remote directory (and missing parents) using java.io.File (no OS command executed)')
+	PPjava.add_argument('--find',dest='find',default=None,required=False,nargs=2,metavar=('startDir','namePattern'),help='recursively find files/dirs whose name contains namePattern (case-insensitive) under startDir, using java.io.File (no OS command executed)')
 	PPjava.add_argument('--shell',dest='shell',action='store_true',required=False,help='get a shell on the remote system')
 	PPjava.add_argument('--allow-sh',dest='allowShJava',action='store_true',required=False,help='Allow executing /bin/sh for current user for java')
 	PPjava.add_argument('--path-shell',dest='path-shell',default="/bin/sh",required=False,help='specify path to shell (default: %(default)s)')

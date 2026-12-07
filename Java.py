@@ -282,6 +282,65 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSMakeDir" AS
 		self.SOURCE_MKDIR_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osmkdir (p_path IN VARCHAR2) RETURN VARCHAR2 AS LANGUAGE JAVA NAME 'OSMakeDir.make (java.lang.String) return java.lang.String';"
 		self.SOURCE_DROP_MKDIR_CLASS = "DROP JAVA SOURCE \"OSMakeDir\""
 		self.SOURCE_DROP_MKDIR_FUNCTION = "DROP FUNCTION osmkdir"
+		# Recursively find files/dirs whose name contains a pattern (case-insensitive) under a start
+		# directory, with java.io.File.listFiles() (runs inside the JVM; no OS command). Read-only, so
+		# the read FilePermission is enough (like --ls). A subtree we cannot list (permission denied) is
+		# skipped silently. Hard caps avoid a runaway on huge trees and keep the VARCHAR2 return (then
+		# wrapped in a CLOB, like --ls) under the 32767 limit: max depth, max matches, max output chars.
+		self.SOURCE_FIND_CLASS = r"""
+CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSFindFile" AS
+  import java.io.*;
+  public class OSFindFile {
+	static final int MAX_DEPTH = 25;
+	static final int MAX_MATCHES = 1000;
+	static final int MAX_CHARS = 30000;
+	static StringBuffer out;
+	static int count;
+	static boolean truncated;
+	public static String find(String dir, String pattern) {
+	  out = new StringBuffer();
+	  count = 0;
+	  truncated = false;
+	  try {
+		File root = new File(dir);
+		if (!root.exists()) { return "NOTFOUND"; }
+		String pat = (pattern == null) ? "" : pattern.toLowerCase();
+		walk(root, pat, 0);
+		if (truncated) { out.append("... (truncated: limit reached)\n"); }
+		return out.toString();
+	  } catch (Exception ex) {
+		return "Exception: " + ex.getMessage();
+	  }
+	}
+	private static void walk(File d, String pat, int depth) {
+	  if (truncated || depth > MAX_DEPTH) { return; }
+	  File[] entries;
+	  try { entries = d.listFiles(); } catch (Exception e) { return; }
+	  if (entries == null) { return; }
+	  for (int i = 0; i < entries.length; i++) {
+		if (truncated) { return; }
+		File e = entries[i];
+		String name;
+		try { name = e.getName(); } catch (Exception ex) { continue; }
+		if (pat.length() == 0 || name.toLowerCase().indexOf(pat) >= 0) {
+		  String p;
+		  try { p = e.getAbsolutePath(); } catch (Exception ex) { p = name; }
+		  if (count >= MAX_MATCHES || out.length() + p.length() + 1 > MAX_CHARS) { truncated = true; return; }
+		  out.append(p + "\n");
+		  count++;
+		}
+		boolean isDir = false;
+		try { isDir = e.isDirectory(); } catch (Exception ex) { isDir = false; }
+		if (isDir) { walk(e, pat, depth + 1); }
+	  }
+	}
+  }"""
+		self.SOURCE_FIND_RAW_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osfind_raw (p_dir IN VARCHAR2, p_pattern IN VARCHAR2) RETURN VARCHAR2 AS LANGUAGE JAVA NAME 'OSFindFile.find (java.lang.String, java.lang.String) return java.lang.String';"
+		self.SOURCE_FIND_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osfind (p_dir IN VARCHAR2, p_pattern IN VARCHAR2) RETURN CLOB AS BEGIN RETURN TO_CLOB(osfind_raw(p_dir, p_pattern)); END;"
+		self.SOURCE_FIND_EXEC = "select osfind('{0}', '{1}') from dual"
+		self.SOURCE_DROP_FIND_CLASS = "DROP JAVA SOURCE \"OSFindFile\""
+		self.SOURCE_DROP_FIND_RAW = "DROP FUNCTION osfind_raw"
+		self.SOURCE_DROP_FIND_FUNCTION = "DROP FUNCTION osfind"
 		self.LINUX_CMD_ERROR = 'No such file or directory'
 		self.JAVA_SESSION_CLEARED = "Java session state cleared"
 		
@@ -802,6 +861,79 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSMakeDir" AS
 		self.deleteClassAndFunctionToMkdir()
 		return ok
 
+	def createClassAndFunctionToFind(self):
+		'''
+		CREATE AND COMPILE the OSFindFile JAVA CLASS and the functions to call it
+		'''
+		logging.info("Create and compile the java class to find files")
+		status = self.__execPLSQL__(self.SOURCE_FIND_CLASS)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create and compile the java class: {0}".format(self.cleanError(status)))
+			return status
+		status = self.__execPLSQL__(self.SOURCE_FIND_RAW_CREATE_FUNCTION)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create function to call java: {0}".format(self.cleanError(status)))
+			return status
+		status = self.__execPLSQL__(self.SOURCE_FIND_CREATE_FUNCTION)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create function to call java: {0}".format(self.cleanError(status)))
+			return status
+		return True
+
+	def deleteClassAndFunctionToFind(self):
+		'''
+		Delete the OSFindFile JAVA CLASS and the created functions
+		'''
+		logging.info("Delete the PL/SQL functions and java class created for find")
+		status = self.__execPLSQL__(self.SOURCE_DROP_FIND_FUNCTION)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the function: {0}".format(self.cleanError(status)))
+		status = self.__execPLSQL__(self.SOURCE_DROP_FIND_RAW)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the function: {0}".format(self.cleanError(status)))
+		status = self.__execPLSQL__(self.SOURCE_DROP_FIND_CLASS)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the class: {0}".format(self.cleanError(status)))
+			return status
+		return True
+
+	def findFile(self, startDir, pattern, printResponse=True):
+		'''
+		Recursively find files/dirs whose name contains pattern (case-insensitive) under startDir, using
+		java.io.File (no OS command). Read-only: the read FilePermission is enough (like --ls). Returns
+		the matches string, '' when no match, or an Exception.
+		'''
+		status = self.createClassAndFunctionToFind()
+		if status != True:
+			self.args['print'].badNews("Impossible to use the JAVA library to find files: {0}".format(str(status)))
+			return status
+		escapedDir = startDir.replace("'", "''")
+		escapedPat = pattern.replace("'", "''")
+		logging.info("Find '{0}' under the remote directory: {1}".format(pattern, startDir))
+		data = self.__execQuery__(query=self.SOURCE_FIND_EXEC.format(escapedDir, escapedPat),ld=[])
+		result = None
+		if isinstance(data,Exception):
+			logging.info("Impossible to find files: {0}".format(str(data)))
+			self.args['print'].badNews("Impossible to find files under `{0}`: {1}".format(startDir, self.cleanError(data)))
+			result = data
+		elif data[0][0] == None:
+			self.args['print'].unknownNews("No file matching `{0}` found under `{1}` (or the directory is not listable)".format(pattern, startDir))
+			result = ''
+		else:
+			result = data[0][0].read()
+			if result == "NOTFOUND":
+				self.args['print'].unknownNews("The start directory `{0}` does not exist (or is not visible to this user)".format(startDir))
+				result = ''
+			elif result.startswith("Exception"):
+				self.args['print'].badNews("Impossible to find files under `{0}`: {1}".format(startDir, result))
+			else:
+				nb = result.count("\n") - (1 if "(truncated" in result else 0)
+				self.args['print'].goodNews("Found {0} match(es) for `{1}` under `{2}`:".format(nb, pattern, startDir))
+				if printResponse == True:
+					self.args['print'].printOSCmdOutput(result)
+		self.deleteClassAndFunctionToFind()
+		return result
+
 	def __runOSCmd__ (self, cmd, printResponse=True, retryNb=1):
 		'''
 		Run a OS command
@@ -1008,7 +1140,7 @@ def runjavaModule(args):
 	Run the JAVA module
 	'''
 	status = True
-	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "info", "rm", "stat", "mkdir", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
+	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "info", "rm", "stat", "mkdir", "find", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
 	java = Java(args)
 	status = java.connection(stopIfError=True)
 	if args['test-module'] == True :
@@ -1049,6 +1181,10 @@ def runjavaModule(args):
 	if args['mkdir'] != None:
 		args['print'].title("Create the directory `{0}` on the {1} server (java.io.File.mkdirs)".format(args['mkdir'],args['server']))
 		status = java.makeDirectory(remotePath=args['mkdir'])
+	#Option 1i: recursively find files by name with java.io.File (no OS command executed)
+	if args['find'] != None:
+		args['print'].title("Find `{0}` under `{1}` on the {2} server (java.io.File)".format(args['find'][1],args['find'][0],args['server']))
+		status = java.findFile(startDir=args['find'][0], pattern=args['find'][1], printResponse=True)
 	#Option 2: shell
 	if args['shell'] == True:
 		args['print'].title("Try to give you a pseudo shell to the {0} server".format(args['server']))

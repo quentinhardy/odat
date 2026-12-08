@@ -3,7 +3,7 @@
 
 from OracleDatabase import OracleDatabase
 from time import sleep
-import logging, os.path
+import logging, os.path, sys
 from Constants import *
 from Utils import sidOrServiceNameHasBeenGiven, stringToLinePadded, getCredentialsFormated, getSIDorServiceNameWithType, getSIDorServiceName
 from random import shuffle
@@ -250,10 +250,17 @@ class PasswordGuesser (OracleDatabase):
 		return:
 		- 0 : stop (no)
 		- 1 : continue and ask again (yes)
-		- 2 : continue without ask (yes) 
+		- 2 : continue without ask (yes)
 		'''
+		if sys.stdin is None or sys.stdin.isatty() == False:
+			logging.warning("The login {0} has already been tested, but no interactive input is available: continuing without asking (use --force-retry to always re-test without this check).".format(repr(login)))
+			return 2
 		def askToContinue ():
-			rep = input("The login {0} has already been tested at least once. What do you want to do:\n- stop (s/S)\n- continue and ask every time (a/A)\n- skip and continue to ask (p/P)\n- continue without to ask (c/C)\n".format(login))
+			try:
+				rep = input("The login {0} has already been tested at least once. What do you want to do:\n- stop (s/S)\n- continue and ask every time (a/A)\n- skip and continue to ask (p/P)\n- continue without to ask (c/C)\n".format(login))
+			except EOFError:
+				logging.warning("No input available (EOF): continuing without asking.")
+				return 2
 			if rep == 's' or rep == 'S' : return 0
 			elif rep == 'a' or rep == 'A' : return 1
 			elif rep == 'c' or rep == 'C' : return 2

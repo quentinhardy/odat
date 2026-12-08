@@ -225,11 +225,39 @@ class Search (OracleDatabase):
 			logging.warning("Table '{0}' not found or not accessible".format(tableName))
 		return results
 
+	# Excel (.xlsx) has a hard 32767-character cell limit; cap every dumped cell to it so a big
+	# CLOB / LONG / hex-BLOB can't overflow a cell (openpyxl would raise) and stdout stays readable.
+	MAX_CELL_LEN = 32767
+
+	def __cellToStr__(self, v):
+		'''
+		Convert one fetched cell to a display string, handling LOBs and binary (FEAT-07 #6):
+		- CLOB/NCLOB come back as LOB objects -> .read() the text (str(lob) would be just an object repr).
+		- BLOB/BFILE/RAW/LONG RAW are bytes (LOB.read() returns bytes, RAW is bytes) -> hex-encode,
+		  since binary has no faithful text form.
+		- everything else -> str() (repr on failure). None -> "".
+		Result is capped at MAX_CELL_LEN with a "...[truncated]" marker.
+		'''
+		if v is None:
+			return ""
+		if hasattr(v, 'read'):                      # a LOB (CLOB/NCLOB -> str, BLOB/BFILE -> bytes)
+			try: v = v.read()
+			except Exception as e: return "<unreadable LOB: {0}>".format(self.cleanError(e))
+			if v is None: return ""
+		if isinstance(v, (bytes, bytearray)):       # binary -> hex
+			s = bytes(v).hex()
+		else:
+			try: s = str(v)
+			except Exception: s = repr(v)
+		if len(s) > self.MAX_CELL_LEN:
+			s = s[:self.MAX_CELL_LEN - 14] + "...[truncated]"
+		return s
+
 	def __streamDumpRows__(self, baseQuery, fetchLimit):
 		'''
 		Execute a dump SELECT and return (columnNames, rows), reading in batches with fetchmany
-		(never a single fetchall of a whole table). Each cell is converted to str (repr on failure),
-		like __execThisQuery__(stringOnly=True).
+		(never a single fetchall of a whole table). Each cell is converted by __cellToStr__ (LOB/binary
+		aware, capped to the Excel cell limit).
 		- fetchLimit > 0: cap the rows both DB-side (WHERE ROWNUM <= fetchLimit, portable 11.1->21c)
 		  and client-side. fetchLimit == 0 (or less): no limit, all rows.
 		Returns an Exception (ErrorSQLRequest) on error.
@@ -254,10 +282,7 @@ class Search (OracleDatabase):
 				chunk = cursor.fetchmany(batch)
 				if not chunk: break
 				for r in chunk:
-					aRow = []
-					for v in r:
-						try: aRow.append(str(v))
-						except Exception: aRow.append(repr(v))
+					aRow = [self.__cellToStr__(v) for v in r]
 					rows.append(aRow)
 					if fetchLimit and fetchLimit > 0 and len(rows) >= fetchLimit: break
 				if fetchLimit and fetchLimit > 0 and len(rows) >= fetchLimit: break

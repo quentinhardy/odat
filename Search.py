@@ -202,27 +202,33 @@ class Search (OracleDatabase):
 
 	def __resolveTable__(self, owner, tableName):
 		'''
-		Resolve a table name to a list of (owner, table_name) dicts via all_tables.
+		Resolve a name to a list of (owner, table_name) dicts via all_tables UNION all_views, so a
+		target can be a base table OR a view (views are queryable exactly like tables). Materialized
+		views are already reached via their all_tables container table.
 		owner/tableName may contain SQL LIKE wildcards: '%' (any string) and '_' (any single char).
-		A token containing '%' is matched with LIKE, so 'HR.%LOG%' (schema HR, tables whose name
-		contains LOG), '%.EMPLOYEES' (EMPLOYEES in every schema) or '%' (every accessible table) work.
+		A token containing '%' is matched with LIKE, so 'HR.%LOG%' (schema HR, objects whose name
+		contains LOG), '%.EMPLOYEES' (EMPLOYEES in every schema) or '%' (every accessible object) work.
 		A token WITHOUT '%' keeps an exact '=' match, so existing exact dumps are unaffected and a
-		literal '_' in a real table name is not treated as a wildcard.
-		If owner is None, matches the table across all schemas.
+		literal '_' in a real name is not treated as a wildcard.
+		If owner is None, matches across all schemas.
 		'''
 		def __predicate__(col, value):
 			# LIKE only when the user actually wrote a '%' wildcard; otherwise exact match.
 			return "{0} LIKE '{1}'".format(col, value) if '%' in value else "{0} = '{1}'".format(col, value)
-		conds = [__predicate__('table_name', tableName)]
-		if owner is not None:
-			conds.insert(0, __predicate__('owner', owner))
-		query = "SELECT DISTINCT owner, table_name FROM all_tables WHERE {0}".format(' AND '.join(conds))
+		def __where__(nameCol):
+			conds = [__predicate__(nameCol, tableName)]
+			if owner is not None:
+				conds.insert(0, __predicate__('owner', owner))
+			return ' AND '.join(conds)
+		# UNION column names come from the first SELECT, so all_views.view_name lands in the table_name slot.
+		query = ("SELECT owner, table_name FROM all_tables WHERE {0} "
+			"UNION SELECT owner, view_name FROM all_views WHERE {1}").format(__where__('table_name'), __where__('view_name'))
 		results = self.__execQuery__(query=query, ld=['owner', 'table_name'])
 		if isinstance(results, Exception):
-			logging.warning("Impossible to resolve table '{0}': {1}".format(tableName, results))
+			logging.warning("Impossible to resolve table/view '{0}': {1}".format(tableName, results))
 			return []
 		if results == []:
-			logging.warning("Table '{0}' not found or not accessible".format(tableName))
+			logging.warning("Table/view '{0}' not found or not accessible".format(tableName))
 		return results
 
 	# Excel (.xlsx) has a hard 32767-character cell limit; cap every dumped cell to it so a big

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 
 from OracleDatabase import OracleDatabase
-import logging, csv, os, warnings
+import logging, os, warnings
 from openpyxl import Workbook
 # Suppress openpyxl warning about sheet names > 31 chars.
 # This can happen because openpyxl's internal duplicate handling may append
@@ -88,35 +88,25 @@ class Search (OracleDatabase):
 		'''
 		tableNames: list of table names (optional). Each entry can be 'TABLE' or 'OWNER.TABLE'.
 		            If empty or None, all non-system tables are described.
-		dumpFile: base filename for output files (without extension).
-		          If specified, generates both <dumpFile>.csv and <dumpFile>.xlsx.
+		dumpFile: base filename for output (without extension).
+		          If specified, generates <dumpFile>.xlsx (one sheet per table).
 		          If None, output is printed as texttable to stdout.
 		returns a String for print
 		'''
 		self.__usedSheetNames__ = {}
 		outputString = ""
-		csvFileHandle = None
-		csvWriter = None
 		wb = None
+		xlsxPath = None
+		sheetsWritten = 0
 		if dumpFile is not None:
 			baseName = os.path.splitext(dumpFile)[0]
-			csvPath = baseName + '.csv'
 			xlsxPath = baseName + '.xlsx'
-			wb = Workbook()
-			wb.remove(wb.active)
-			try:
-				csvFileHandle = open(csvPath, 'w', newline='', encoding='utf-8')
-				csvWriter = csv.writer(csvFileHandle)
-			except Exception as e:
-				logging.error("Impossible to open file '{0}' for writing: {1}".format(csvPath, e))
-				return ""
+			wb = Workbook(write_only=True)
 		if tableNames is None or tableNames == []:
 			logging.debug("Getting all no system tables accessible with the current user")
 			tablesAccessible = self.__execQuery__(query=self.REQ_GET_ALL_NO_SYSTEM_TABLES, ld=['owner', 'table_name'])
 			if isinstance(tablesAccessible,Exception):
 				logging.warning("Impossible to execute the request '{0}': {1}".format(self.REQ_GET_ALL_NO_SYSTEM_TABLES, tablesAccessible.generateInfoAboutError(self.REQ_GET_ALL_NO_SYSTEM_TABLES)))
-				if csvFileHandle is not None:
-					csvFileHandle.close()
 				return ""
 		else:
 			tablesAccessible = []
@@ -148,18 +138,13 @@ class Search (OracleDatabase):
 				logging.warning("Impossible to execute the request '{0}': {1}".format(request, columnsAndTypes.generateInfoAboutError(request)))
 				continue
 			if dumpFile is not None:
-				# Write to CSV
-				csvWriter.writerow(['{0}.{1}'.format(aTable['owner'], aTable['table_name'])])
-				csvWriter.writerow(['column_name', 'data_type'])
-				for aLine in columnsAndTypes:
-					csvWriter.writerow([aLine['column_name'], aLine['data_type']])
-				csvWriter.writerow([])
-				# Write to Excel (one sheet per table)
+				# Write to Excel (one sheet per table), streamed to disk via write_only
 				sheetName = self.__getUniqueSheetName__('{0}.{1}'.format(aTable['owner'], aTable['table_name']))
 				ws = wb.create_sheet(title=sheetName)
 				ws.append(['column_name', 'data_type'])
 				for aLine in columnsAndTypes:
 					ws.append([aLine['column_name'], aLine['data_type']])
+				sheetsWritten += 1
 			else:
 				outputString += "\n[+] {0}.{1} ({2}/{3})\n".format(aTable['owner'], aTable['table_name'], currentColNum, colNb)
 				resultsToTable = [('column_name', 'data_type')]
@@ -172,13 +157,14 @@ class Search (OracleDatabase):
 				outputString += '\n'
 		if colNb>0 : pbar.finish()
 		if dumpFile is not None:
-			csvFileHandle.close()
-			logging.info("Data written to '{0}'".format(csvPath))
-			try:
-				wb.save(xlsxPath)
-				logging.info("Data written to '{0}'".format(xlsxPath))
-			except Exception as e:
-				logging.error("Impossible to save Excel file '{0}': {1}".format(xlsxPath, e))
+			if sheetsWritten == 0:
+				logging.warning("No table described, so no Excel file '{0}' was written".format(xlsxPath))
+			else:
+				try:
+					wb.save(xlsxPath)
+					logging.info("Data written to '{0}'".format(xlsxPath))
+				except Exception as e:
+					logging.error("Impossible to save Excel file '{0}': {1}".format(xlsxPath, e))
 		return outputString
 
 	def __parseDumpArg__(self, arg):
@@ -280,30 +266,24 @@ class Search (OracleDatabase):
 		Dump data from one or more tables.
 		- dumpArgs: list of strings from the command line, e.g. ['HR.EMPLOYEES', 'USERS:PWD,LOGIN']
 		  Each string is parsed by __parseDumpArg__() to extract owner, table name and optional columns.
-		- dumpFile: base filename for output files (without extension).
-		  If specified, generates both <dumpFile>.csv and <dumpFile>.xlsx.
+		- dumpFile: base filename for output (without extension).
+		  If specified, generates <dumpFile>.xlsx (one sheet per table).
 		  If None, output is printed as texttable to stdout.
 		- maxRows: max rows dumped per table (default 100). 0 (or less) = no limit (all rows).
 		  Enforced DB-side via ROWNUM and read with fetchmany so a huge table is never fully buffered.
 		'''
 		self.__usedSheetNames__ = {}
 		outputString = ""
-		csvFileHandle = None
-		csvWriter = None
 		wb = None
+		xlsxPath = None
+		sheetsWritten = 0
 		if dumpFile is not None:
-			# Remove extension if user provided one, we add our own
+			# Remove any extension the user gave; we add our own. XLSX only, streamed to disk
+			# via openpyxl write_only so even an uncapped (--max-rows 0) dump of a huge table
+			# is not buffered whole in memory.
 			baseName = os.path.splitext(dumpFile)[0]
-			csvPath = baseName + '.csv'
 			xlsxPath = baseName + '.xlsx'
-			wb = Workbook()
-			wb.remove(wb.active)
-			try:
-				csvFileHandle = open(csvPath, 'w', newline='', encoding='utf-8')
-				csvWriter = csv.writer(csvFileHandle)
-			except Exception as e:
-				logging.error("Impossible to open file '{0}' for writing: {1}".format(csvPath, e))
-				return ""
+			wb = Workbook(write_only=True)
 		# First pass: resolve all tables and build a list of (owner, table_name, columns) tasks
 		tasks = []
 		for arg in dumpArgs:
@@ -344,18 +324,13 @@ class Search (OracleDatabase):
 				logging.info("Table '{0}'.'{1}' is empty or returned no data".format(tableOwner, tableTableName))
 				continue
 			if dumpFile is not None:
-				# Write to CSV
-				csvWriter.writerow(['{0}.{1}'.format(tableOwner, tableTableName)])
-				csvWriter.writerow(columnNames)
-				for row in rows:
-					csvWriter.writerow(row)
-				csvWriter.writerow([])
-				# Write to Excel (one sheet per table)
+				# Write to Excel (one sheet per table), streamed to disk via write_only
 				sheetName = self.__getUniqueSheetName__('{0}.{1}'.format(tableOwner, tableTableName))
 				ws = wb.create_sheet(title=sheetName)
 				ws.append(columnNames)
 				for row in rows:
 					ws.append(list(row))
+				sheetsWritten += 1
 			else:
 				cappedNote = " (capped at {0}, use --max-rows 0 for all)".format(maxRows) if capped else ""
 				outputString += "\n[+] {0}.{1} ({2} rows){3}\n".format(tableOwner, tableTableName, len(rows), cappedNote)
@@ -370,13 +345,14 @@ class Search (OracleDatabase):
 		if colNb > 0:
 			pbar.finish()
 		if dumpFile is not None:
-			csvFileHandle.close()
-			logging.info("Data written to '{0}'".format(csvPath))
-			try:
-				wb.save(xlsxPath)
-				logging.info("Data written to '{0}'".format(xlsxPath))
-			except Exception as e:
-				logging.error("Impossible to save Excel file '{0}': {1}".format(xlsxPath, e))
+			if sheetsWritten == 0:
+				logging.warning("No table dumped, so no Excel file '{0}' was written".format(xlsxPath))
+			else:
+				try:
+					wb.save(xlsxPath)
+					logging.info("Data written to '{0}'".format(xlsxPath))
+				except Exception as e:
+					logging.error("Impossible to save Excel file '{0}': {1}".format(xlsxPath, e))
 		return outputString
 
 	def getInfoIntable(self,listOfDicos, columns, showEmptyColumns, withoutExample=False):
@@ -720,19 +696,19 @@ def runSearchModule(args):
 		table = search.getDescOfEachNoSystemTable(tableNames=args['desc-tables'], dumpFile=args['dump-file'])
 		if args['dump-file'] is not None:
 			baseName = os.path.splitext(args['dump-file'])[0]
-			args['print'].goodNews("Data written to '{0}.csv' and '{1}.xlsx'".format(baseName, baseName))
+			args['print'].goodNews("Data written to '{0}.xlsx'".format(baseName))
 		else:
 			args['print'].printRaw(table)
 	if args['dump'] is not None:
 		if args['dump-file'] is not None:
 			baseName = os.path.splitext(args['dump-file'])[0]
-			args['print'].title("Dumping tables to '{0}.csv' and '{1}.xlsx'".format(baseName, baseName))
+			args['print'].title("Dumping tables to '{0}.xlsx'".format(baseName))
 		else:
 			args['print'].title("Dumping tables: {0}".format(', '.join(args['dump'])))
 		output = search.dumpTables(dumpArgs=args['dump'], dumpFile=args['dump-file'], maxRows=args['max-rows'])
 		if args['dump-file'] is not None:
 			baseName = os.path.splitext(args['dump-file'])[0]
-			args['print'].goodNews("Data written to '{0}.csv' and '{1}.xlsx'".format(baseName, baseName))
+			args['print'].goodNews("Data written to '{0}.xlsx'".format(baseName))
 		elif output != "":
 			args['print'].printRaw(output)
 		else:

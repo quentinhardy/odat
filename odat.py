@@ -231,6 +231,9 @@ def runAllModules(args):
 										  loginAsPwd=args['login-as-pwd'],
 										  bothUpperLower=args['both-upper-lower'],
 										  randomOrder=args['random-order'])
+		if passwordGuesser.loadError is not None:
+			args['print'].badNews("Credential file error: {0}".format(passwordGuesser.loadError))
+			exit(EXIT_NO_ACCOUNTS)
 		validAccountsList = passwordGuesser.getAccountsFromFile()
 		logging.debug("All Module: Loading all valid credentials with these SIDs: {0}".format(validSIDsList))
 		for aSid in validSIDsList:

@@ -25,6 +25,7 @@ class PasswordGuesser (OracleDatabase):
 		self.bothUpperLower = bothUpperLower
 		self.randomOrder = randomOrder
 		self.password = password
+		self.loadError = None  # set to a message when a user credential file can't be read
 		if self.accountsFile == '' :
 			self.accounts = []
 		else :
@@ -40,6 +41,21 @@ class PasswordGuesser (OracleDatabase):
 		'''
 		return self.accounts
 
+	def __openCredFile__(self, path, what):
+		'''
+		Safely open a user-supplied credential file. On any problem
+		(missing file, no read permission, path is a directory, None path, ...)
+		log a clean message, record it in self.loadError, and return None
+		instead of letting an unhandled exception crash the module.
+		'''
+		try:
+			return open(path)
+		except (OSError, IOError, TypeError) as e:
+			msg = "Cannot read the {0} file {1}: {2}".format(what, repr(path), self.cleanError(e))
+			logging.warning(msg)
+			self.loadError = msg
+			return None
+
 	def __loadAccounts__(self):
 		'''
 		Load credentials stored in file(s) according to contructor arguments.
@@ -54,7 +70,9 @@ class PasswordGuesser (OracleDatabase):
 		if self.accountsFile != None:
 			logging.info('Loading accounts stored in the uniq file {0}'.format(repr(self.accountsFile)))
 			logging.info("Separator between login and password fixed on {0}".format(repr(self.separator)))
-			f = open(self.accountsFile)
+			f = self.__openCredFile__(self.accountsFile, "accounts")
+			if f is None:
+				return []
 			for l in f:
 				lsplit = l.replace('\n','').replace('\t','').split(self.separator)
 				if isinstance(lsplit, list) and len(lsplit) == 2 :
@@ -114,7 +132,9 @@ class PasswordGuesser (OracleDatabase):
 		'''
 		logins = []
 		logging.debug("Loading usernames/logins stored in {0}...".format(repr(self.loginFile)))
-		f = open(self.loginFile)
+		f = self.__openCredFile__(self.loginFile, "logins")
+		if f is None:
+			return []
 		for l in f:
 			aLogin = l.replace('\n', '').replace('\t', '').lower()
 			if aLogin not in logins:
@@ -130,7 +150,9 @@ class PasswordGuesser (OracleDatabase):
 		'''
 		passwords = []
 		logging.debug("Loading password stored in {0}...".format(repr(self.passwordFile)))
-		f = open(self.passwordFile)
+		f = self.__openCredFile__(self.passwordFile, "passwords")
+		if f is None:
+			return []
 		for l in f:
 			aPwd = l.replace('\n', '').replace('\t', '')
 			if aPwd not in passwords:
@@ -272,6 +294,9 @@ def runPasswordGuesserModule(args):
 									  timeSleep=args['timeSleep'],
 									  loginAsPwd=args['login-as-pwd'],
 									  password=password)
+	if passwordGuesser.loadError is not None:
+		args['print'].badNews("Credential file error: {0}".format(passwordGuesser.loadError))
+		return EXIT_MISS_ARGUMENT
 	passwordGuesser.searchValideAccounts()
 	validAccountsList = passwordGuesser.valideAccounts
 	if validAccountsList == {}:

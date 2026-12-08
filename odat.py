@@ -565,6 +565,8 @@ def main():
 	PPdbmsscheduler.add_argument('--get-file', dest='get-file', default=None, required=False, nargs=2, metavar=('remotePath', 'localPath'), help='download a remote file to the local system with DBMS_SCHEDULER.get_file (binary-safe BLOB, no OS command; needs the CREATE EXTERNAL JOB privilege)')
 	PPdbmsscheduler.add_argument('--sched-credential', dest='sched-credential', default=None, required=False, metavar='credentialName', help='Scheduler credential name for --get-file (required on 12c+; create with DBMS_CREDENTIAL.CREATE_CREDENTIAL). NULL/omitted only works on 11g')
 	PPdbmsscheduler.add_argument('--source-host', dest='source-host', default=None, required=False, metavar='host', help='source host for --get-file (omit to read from the database server host itself)')
+	PPdbmsscheduler.add_argument('--put-file', dest='put-file', default=None, required=False, nargs=2, metavar=('localPath', 'remotePath'), help='upload a local file to the server with DBMS_SCHEDULER.put_file (binary-safe BLOB, no OS command; needs --sched-credential and the CREATE EXTERNAL JOB privilege)')
+	PPdbmsscheduler.add_argument('--destination-host', dest='destination-host', default=None, required=False, metavar='host', help='destination host for --put-file (omit to write to the database server host itself)')
 	PPdbmsscheduler.add_argument('--test-module',dest='test-module',action='store_true',help='test the module before use it')
 	#1.8- Parent parser: Java 
 	PPjava = argparse.ArgumentParser(add_help=False,formatter_class=myFormatterClass)

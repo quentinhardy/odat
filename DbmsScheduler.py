@@ -240,6 +240,18 @@ class DbmsScheduler (OracleDatabase):
 		self.__removeJob__(self.jobName, force=False, defer=True)
 		return status
 
+	def __schedFileErrorHint__(self, e, verb):
+		'''
+		Print a helpful notice for the common DBMS_SCHEDULER.get_file/put_file failures (shared by both).
+		'''
+		s = str(e)
+		if "ORA-27451" in s:
+			self.args['print'].printImportantNotice("DBMS_SCHEDULER.{0}_file requires a non-NULL Scheduler credential (observed 11.1 -> 21c). Create one and pass it with --sched-credential, e.g.: exec DBMS_CREDENTIAL.CREATE_CREDENTIAL('ODATCRED','<os_user>','<os_password>'); (on 11g: DBMS_SCHEDULER.CREATE_CREDENTIAL). The OS account must be able to access the file.".format(verb))
+		elif "ORA-27369" in s:
+			self.args['print'].printImportantNotice("The Scheduler ran but the file-transfer job failed (ORA-27369). Usually the credential's OS account is wrong or lacks access to the path, or external jobs are not configured on the host. Check --sched-credential and the external-job/extjob setup.")
+		elif "ORA-27486" in s or "ORA-01031" in s or "privile" in s.lower():
+			self.args['print'].printImportantNotice("DBMS_SCHEDULER.{0}_file needs the CREATE EXTERNAL JOB privilege: 'GRANT CREATE EXTERNAL JOB TO {1}' (a privileged user).".format(verb, self.args['user'].upper()))
+
 	def getFile(self, remotePath, localPath, sourceHost=None, credential=None):
 		'''
 		Download a remote file into localPath using DBMS_SCHEDULER.GET_FILE. The bytes come back over
@@ -263,12 +275,7 @@ class DbmsScheduler (OracleDatabase):
 		except Exception as e:
 			logging.info("Impossible to get the file `{0}` with DBMS_SCHEDULER.get_file: {1}".format(remotePath, self.cleanError(e)))
 			self.args['print'].badNews("Impossible to get the file `{0}`: {1}".format(remotePath, self.cleanError(e)))
-			if "ORA-27451" in str(e):
-				self.args['print'].printImportantNotice("DBMS_SCHEDULER.get_file requires a Scheduler credential (a non-NULL credential_name, observed on 11.1 -> 21c). Create one and pass it with --sched-credential, e.g.: exec DBMS_CREDENTIAL.CREATE_CREDENTIAL('ODATCRED','<os_user>','<os_password>'); (on 11g: DBMS_SCHEDULER.CREATE_CREDENTIAL). The OS account must be able to read the target file.")
-			elif "ORA-27369" in str(e):
-				self.args['print'].printImportantNotice("The Scheduler ran but the file transfer job failed (ORA-27369). Usually the credential's OS account is wrong or cannot read the file, or external jobs are not configured on the host. Check --sched-credential (right OS user/password with read access) and the external-job agent/extjob setup.")
-			elif "ORA-27486" in str(e) or "ORA-01031" in str(e) or "privile" in str(e).lower():
-				self.args['print'].printImportantNotice("DBMS_SCHEDULER.get_file needs the CREATE EXTERNAL JOB privilege: 'GRANT CREATE EXTERNAL JOB TO {0}' (a privileged user).".format(self.args['user'].upper()))
+			self.__schedFileErrorHint__(e, "get")
 			cursor.close()
 			return ErrorSQLRequest(e)
 		cursor.close()
@@ -282,6 +289,38 @@ class DbmsScheduler (OracleDatabase):
 			self.args['print'].badNews("Got the file but impossible to write it locally to `{0}`: {1}".format(localPath, str(e)))
 			return False
 		self.args['print'].goodNews("Downloaded `{0}` ({1} bytes) from the {2} server to `{3}` (DBMS_SCHEDULER.get_file)".format(remotePath, len(data) if data else 0, self.args['server'], localPath))
+		return True
+
+	def putFile(self, localPath, remotePath, destHost=None, credential=None):
+		'''
+		Upload localPath to remotePath on the server host using DBMS_SCHEDULER.PUT_FILE. The bytes are
+		sent over the connection as a BLOB (binary-safe), no OS command. destination_host/credential
+		NULL => the database server's own host; a Scheduler credential is required (see --sched-credential)
+		and the CREATE EXTERNAL JOB privilege. The upload counterpart of --get-file (and a binary-safe,
+		Java-free alternative to java --upload). Returns True on success, else False/Exception.
+		'''
+		try:
+			localFile = open(localPath, 'rb')
+			data = localFile.read()
+			localFile.close()
+		except Exception as e:
+			self.args['print'].badNews("Impossible to read the local file `{0}`: {1}".format(localPath, str(e)))
+			return False
+		cursor = self.args['dbcon'].cursor()
+		try:
+			# Signature: PUT_FILE(destination_file, destination_host, credential_name, file_contents IN BLOB).
+			# A BLOB file_contents selects the binary overload; it is created from the local bytes.
+			templob = self.args['dbcon'].createlob(oracledb.DB_TYPE_BLOB, data)
+			parameters = {'destination_file': remotePath, 'destination_host': destHost, 'credential_name': credential, 'file_contents': templob}
+			cursor.callproc(name="DBMS_SCHEDULER.put_file", keywordParameters=parameters)
+		except Exception as e:
+			logging.info("Impossible to put the file `{0}` with DBMS_SCHEDULER.put_file: {1}".format(remotePath, self.cleanError(e)))
+			self.args['print'].badNews("Impossible to put the file `{0}`: {1}".format(remotePath, self.cleanError(e)))
+			self.__schedFileErrorHint__(e, "put")
+			cursor.close()
+			return ErrorSQLRequest(e)
+		cursor.close()
+		self.args['print'].goodNews("Uploaded `{0}` ({1} bytes) to `{2}` on the {3} server (DBMS_SCHEDULER.put_file)".format(localPath, len(data), remotePath, self.args['server']))
 		return True
 
 	def testAll (self):
@@ -304,7 +343,7 @@ def runDbmsSchedulerModule(args):
 	Run the DBMSAdvisor module
 	'''
 	status = True
-	if checkOptionsGivenByTheUser(args,["test-module","exec","reverse-shell","make-download","get-file"]) == False : return EXIT_MISS_ARGUMENT
+	if checkOptionsGivenByTheUser(args,["test-module","exec","reverse-shell","make-download","get-file","put-file"]) == False : return EXIT_MISS_ARGUMENT
 	dbmsScheduler = DbmsScheduler(args)
 	status = dbmsScheduler.connection(stopIfError=True)
 	if args['test-module'] == True :
@@ -333,6 +372,10 @@ def runDbmsSchedulerModule(args):
 	if args['get-file'] != None:
 		args['print'].title("Download `{0}` from the {1} server to `{2}` (DBMS_SCHEDULER.get_file)".format(args['get-file'][0],args['server'],args['get-file'][1]))
 		status = dbmsScheduler.getFile(remotePath=args['get-file'][0], localPath=args['get-file'][1], sourceHost=args['source-host'], credential=args['sched-credential'])
+	# Option 4: upload a local file with DBMS_SCHEDULER.put_file (binary-safe BLOB, no OS command)
+	if args['put-file'] != None:
+		args['print'].title("Upload `{0}` to `{1}` on the {2} server (DBMS_SCHEDULER.put_file)".format(args['put-file'][0],args['put-file'][1],args['server']))
+		status = dbmsScheduler.putFile(localPath=args['put-file'][0], remotePath=args['put-file'][1], destHost=args['destination-host'], credential=args['sched-credential'])
 	dbmsScheduler.close()
 
 

@@ -21,68 +21,44 @@ class DbmsLob (DirectoryManagement):
 		
 	def getFile (self,remotePath, remoteNameFile, localFile):
 		'''
-		Create the localFile file containing data stored on the remoteNameFile (stored in the remotePath)
+		Copy the remoteNameFile file (stored in remotePath) to localFile, read binary-safe by loading the
+		BFILE into a temporary BLOB with DBMS_LOB.LOADFROMFILE and reading it back in Python. No DBMS_OUTPUT
+		(fixes BUG-05: the ORA-20000 / ORU-10027 buffer overflow and the binary corruption from routing
+		bytes through UTL_RAW.CAST_TO_VARCHAR2 + dbms_output). Also actually writes localFile (the old code
+		never did). Return the bytes, False if the file does not exist, b'' if empty, or an Exception.
 		'''
-		data = ""
-		logging.info("Copy the {0} remote file (stored in {1}) to {2}".format(remoteNameFile,remotePath,localFile))
-		#Get data of the remote file
-		DBMS_LOB_GET_FILE ="""
-		DECLARE	
-                        -- Pointer to the BFILE
-                        l_loc       BFILE;
-                        -- Current position in the file (file begins at position 1)
-                        l_pos       NUMBER := 1;
-                        -- Amount of characters to read
-                        l_sum       BINARY_INTEGER;
-                        -- Read Buffer
-                        l_buf       VARCHAR2(32767);
-			l_stat		BINARY_INTEGER := 16383;
-                BEGIN
-                        l_loc := BFILENAME('{0}','{1}');
-                        DBMS_LOB.OPEN(l_loc,DBMS_LOB.LOB_READONLY);
-			l_sum := dbms_lob.getlength(l_loc);
-			LOOP
-			IF (l_sum < 16383) THEN
-				DBMS_LOB.READ(l_loc,l_sum,l_pos,l_buf);
-				dbms_output.put_line(UTL_RAW.CAST_TO_VARCHAR2(l_buf));     	
-				EXIT;
-			END IF;
-			l_sum := l_sum - 16383;
-			DBMS_LOB.READ(l_loc,l_stat,l_pos,l_buf);
-			l_pos := l_pos + 16383;
-			dbms_output.put_line(UTL_RAW.CAST_TO_VARCHAR2(l_buf));
-                        END LOOP;
-                        DBMS_LOB.CLOSE(l_loc);
-                END;
-		"""
-		isFileExist= self.getFileExist (remotePath, remoteNameFile)
-		if isFileExist == True :
-			status = self.__createOrRemplaceDirectory__(remotePath)
-			if isinstance(status,Exception): return status
-			cursor = self.args['dbcon'].cursor()
-			cursor.callproc("dbms_output.enable")
-			try:
-				cursor.execute(DBMS_LOB_GET_FILE.format(self.directoryName, remoteNameFile))
-			except Exception as e:
-				logging.info("Impossible to execute the query `{0}`: {1}".format(DBMS_LOB_GET_FILE, self.cleanError(e)))
-				self.__dropDirectory__()
-				return ErrorSQLRequest(e)
-			else :
-				statusVar = cursor.var(oracledb.NUMBER)
-				lineVar = cursor.var(oracledb.STRING)
-				while True:
-					cursor.callproc("dbms_output.get_line", (lineVar, statusVar))
-					if statusVar.getvalue() != 0: break
-					line = lineVar.getvalue()
-					if line == None : line = ''
-					data += line
-					logging.info(repr(line))
+		logging.info("Copy the {0} remote file (stored in {1}) to {2}".format(remoteNameFile, remotePath, localFile))
+		isFileExist = self.getFileExist(remotePath, remoteNameFile)
+		if isFileExist != True:
+			return isFileExist  # False (not exist) or an Exception
+		status = self.__createOrRemplaceDirectory__(remotePath)
+		if isinstance(status, Exception): return status
+		# Load the whole BFILE into a temp BLOB, then read it in Python. Binary-safe and free of the
+		# DBMS_OUTPUT line/buffer limits that broke the old DBMS_LOB.READ + dbms_output approach.
+		DBMS_LOB_GET_FILE = ("DECLARE src BFILE := BFILENAME(:dir, :fname); len INTEGER; "
+			"BEGIN DBMS_LOB.OPEN(src, DBMS_LOB.LOB_READONLY); len := DBMS_LOB.GETLENGTH(src); "
+			"IF len > 0 THEN DBMS_LOB.LOADFROMFILE(:blob, src, len); END IF; "
+			"DBMS_LOB.CLOSE(src); "
+			"EXCEPTION WHEN OTHERS THEN IF DBMS_LOB.ISOPEN(src) = 1 THEN DBMS_LOB.CLOSE(src); END IF; RAISE; END;")
+		data = b""
+		cursor = self.args['dbcon'].cursor()
+		try:
+			templob = self.args['dbcon'].createlob(oracledb.DB_TYPE_BLOB)
+			if self.args['show_sql_requests'] == True:
+				logging.debug("Executing: {0}".format(DBMS_LOB_GET_FILE))
+			cursor.execute(DBMS_LOB_GET_FILE, {'dir': self.directoryName, 'fname': remoteNameFile, 'blob': templob})
+			read = templob.read()
+			data = read if read else b""
+		except Exception as e:
+			logging.info("Impossible to read the file with DBMS_LOB.LOADFROMFILE: {0}".format(self.cleanError(e)))
 			cursor.close()
-		elif isFileExist == False : data = False
-		else : data = isFileExist
+			self.__dropDirectory__()
+			return ErrorSQLRequest(e)
+		cursor.close()
 		self.__dropDirectory__()
+		self.writeFile(localFile, data, mode='wb')
 		return data
-		
+	
 	def getFileExist (self, remotePath, remoteNameFile):
 		'''
 		Return true if file exists

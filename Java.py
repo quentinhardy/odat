@@ -341,6 +341,106 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSFindFile" AS
 		self.SOURCE_DROP_FIND_CLASS = "DROP JAVA SOURCE \"OSFindFile\""
 		self.SOURCE_DROP_FIND_RAW = "DROP FUNCTION osfind_raw"
 		self.SOURCE_DROP_FIND_FUNCTION = "DROP FUNCTION osfind"
+		# Recursively search file CONTENTS for a (case-insensitive) substring under a directory, with
+		# java.io (runs inside the JVM; no OS command / no child process, so it works on Windows too).
+		# Read-only (read permission is enough, like --ls). Bounded so it cannot run away: a caller-given
+		# max recursion depth and time budget (ms), plus hard caps on files scanned, matches, output size,
+		# per-file size (big files skipped) and binary files (skipped on a NUL byte, like grep -I). On the
+		# budget/caps it returns the PARTIAL results it already has with a STATUS marker. Java 1.5 APIs only.
+		self.SOURCE_GREP_CLASS = r"""
+CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSGrepFile" AS
+  import java.io.*;
+  public class OSGrepFile {
+	static final int MAX_MATCHES = 1000;
+	static final int MAX_CHARS = 30000;
+	static final int MAX_FILES = 50000;
+	static final long MAX_FILE_SIZE = 10L * 1024L * 1024L;
+	static final int MAX_LINE = 300;
+	static final int SNIFF = 8000;
+	static StringBuffer out;
+	static int matches;
+	static int files;
+	static boolean truncated;
+	static boolean timedout;
+	static long deadline;
+	public static String grep(String dir, String pattern, int maxDepth, int timeoutMs) {
+	  out = new StringBuffer();
+	  matches = 0; files = 0; truncated = false; timedout = false;
+	  deadline = System.currentTimeMillis() + (long) timeoutMs;
+	  try {
+		File root = new File(dir);
+		if (!root.exists()) { return "NOTFOUND"; }
+		String pat = (pattern == null) ? "" : pattern.toLowerCase();
+		boolean isDir = false;
+		try { isDir = root.isDirectory(); } catch (Exception ex) { isDir = false; }
+		if (isDir) { walk(root, pat, maxDepth, 0); } else { scan(root, pat); }
+		String status = timedout ? "TIMEOUT" : (truncated ? "TRUNCATED" : "OK");
+		return "STATUS " + status + " files=" + files + " matches=" + matches + "\n" + out.toString();
+	  } catch (Exception ex) {
+		return "Exception: " + ex.getMessage();
+	  }
+	}
+	private static boolean stop() {
+	  if (truncated || timedout) { return true; }
+	  if (System.currentTimeMillis() > deadline) { timedout = true; return true; }
+	  if (matches >= MAX_MATCHES || files >= MAX_FILES || out.length() >= MAX_CHARS) { truncated = true; return true; }
+	  return false;
+	}
+	private static void walk(File d, String pat, int maxDepth, int depth) {
+	  if (stop() || depth > maxDepth) { return; }
+	  File[] entries;
+	  try { entries = d.listFiles(); } catch (Exception e) { return; }
+	  if (entries == null) { return; }
+	  for (int i = 0; i < entries.length; i++) {
+		if (stop()) { return; }
+		File e = entries[i];
+		boolean isDir = false;
+		try { isDir = e.isDirectory(); } catch (Exception ex) { isDir = false; }
+		if (isDir) { walk(e, pat, maxDepth, depth + 1); } else { scan(e, pat); }
+	  }
+	}
+	private static void scan(File f, String pat) {
+	  if (stop()) { return; }
+	  files++;
+	  long len;
+	  try { len = f.length(); } catch (Exception ex) { return; }
+	  if (len > MAX_FILE_SIZE) { return; }
+	  InputStream in = null; BufferedReader br = null;
+	  try {
+		in = new FileInputStream(f);
+		byte[] sniff = new byte[SNIFF];
+		int n = in.read(sniff);
+		boolean binary = false;
+		for (int i = 0; i < n; i++) { if (sniff[i] == 0) { binary = true; break; } }
+		in.close(); in = null;
+		if (binary) { return; }
+		br = new BufferedReader(new FileReader(f));
+		String line; int lineNo = 0;
+		while ((line = br.readLine()) != null) {
+		  lineNo++;
+		  if (stop()) { break; }
+		  if (line.toLowerCase().indexOf(pat) >= 0) {
+			String shown = (line.length() > MAX_LINE) ? (line.substring(0, MAX_LINE) + "...") : line;
+			String entry = f.getAbsolutePath() + ":" + lineNo + ":" + shown + "\n";
+			if (out.length() + entry.length() > MAX_CHARS) { truncated = true; break; }
+			out.append(entry);
+			matches++;
+			if (matches >= MAX_MATCHES) { truncated = true; break; }
+		  }
+		}
+	  } catch (Exception ex) {
+	  } finally {
+		try { if (in != null) in.close(); } catch (Exception ex) {}
+		try { if (br != null) br.close(); } catch (Exception ex) {}
+	  }
+	}
+  }"""
+		self.SOURCE_GREP_RAW_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osgrep_raw (p_dir IN VARCHAR2, p_pattern IN VARCHAR2, p_maxdepth IN NUMBER, p_timeout IN NUMBER) RETURN VARCHAR2 AS LANGUAGE JAVA NAME 'OSGrepFile.grep (java.lang.String, java.lang.String, int, int) return java.lang.String';"
+		self.SOURCE_GREP_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osgrep (p_dir IN VARCHAR2, p_pattern IN VARCHAR2, p_maxdepth IN NUMBER, p_timeout IN NUMBER) RETURN CLOB AS BEGIN RETURN TO_CLOB(osgrep_raw(p_dir, p_pattern, p_maxdepth, p_timeout)); END;"
+		self.SOURCE_GREP_EXEC = "select osgrep('{0}', '{1}', {2}, {3}) from dual"
+		self.SOURCE_DROP_GREP_CLASS = "DROP JAVA SOURCE \"OSGrepFile\""
+		self.SOURCE_DROP_GREP_RAW = "DROP FUNCTION osgrep_raw"
+		self.SOURCE_DROP_GREP_FUNCTION = "DROP FUNCTION osgrep"
 		# List filesystem roots with java.io.File.listRoots() (runs inside the JVM; no OS command). On
 		# Windows this is the list of drive letters (C:\ D:\ ...), on Linux just "/". Each root's read/dir
 		# flags are probed independently ("?" if denied). listRoots() is Java 1.2, so it works on 11.1.
@@ -1022,6 +1122,135 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSListRoots" AS
 		self.deleteClassAndFunctionToFind()
 		return result
 
+	def createClassAndFunctionToGrep(self):
+		'''
+		CREATE AND COMPILE the OSGrepFile JAVA CLASS and the functions to call it
+		'''
+		logging.info("Create and compile the java class to grep files")
+		status = self.__execPLSQL__(self.SOURCE_GREP_CLASS)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create and compile the java class: {0}".format(self.cleanError(status)))
+			return status
+		status = self.__execPLSQL__(self.SOURCE_GREP_RAW_CREATE_FUNCTION)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create function to call java: {0}".format(self.cleanError(status)))
+			return status
+		status = self.__execPLSQL__(self.SOURCE_GREP_CREATE_FUNCTION)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create function to call java: {0}".format(self.cleanError(status)))
+			return status
+		return True
+
+	def deleteClassAndFunctionToGrep(self):
+		'''
+		Delete the OSGrepFile JAVA CLASS and the created functions
+		'''
+		logging.info("Delete the PL/SQL functions and java class created for grep")
+		status = self.__execPLSQL__(self.SOURCE_DROP_GREP_FUNCTION)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the function: {0}".format(self.cleanError(status)))
+		status = self.__execPLSQL__(self.SOURCE_DROP_GREP_RAW)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the function: {0}".format(self.cleanError(status)))
+		status = self.__execPLSQL__(self.SOURCE_DROP_GREP_CLASS)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the class: {0}".format(self.cleanError(status)))
+			return status
+		return True
+
+	def grepFiles(self, startDir, pattern, maxDepth=15, timeout=30, printResponse=True):
+		'''
+		Recursively search file CONTENTS for pattern (case-insensitive substring) under startDir using
+		java.io (no OS command / no child process, so it works on Windows too). Read-only: the read
+		FilePermission is enough (like --ls). The search is bounded server-side so it cannot run away:
+		max recursion depth (maxDepth), a time budget (timeout seconds) and hard caps on files scanned /
+		matches / output size / per-file size / binary files; when a bound is hit it returns the PARTIAL
+		results found so far (STATUS TIMEOUT|TRUNCATED). The DB call runs in a worker thread so Ctrl-C can
+		cancel it server-side (connection.cancel() -> ORA-01013); the created java objects are always
+		dropped in the finally. Returns the matches string, '' when no match, None on cancel, or Exception.
+		'''
+		escapedDir = startDir.replace("'", "''")
+		escapedPat = pattern.replace("'", "''")
+		timeoutMs = int(timeout) * 1000
+		query = self.SOURCE_GREP_EXEC.format(escapedDir, escapedPat, int(maxDepth), timeoutMs)
+		logging.info("Grep '{0}' under '{1}' (maxDepth={2}, timeout={3}s)".format(pattern, startDir, maxDepth, timeout))
+		holder = {}
+		def worker():
+			holder['data'] = self.__execQuery__(query=query, ld=[])
+		worker_thread = Thread(target=worker)
+		worker_thread.daemon = True
+		cancelled = False
+		result = None
+		# Create the java objects inside the try so the finally always drops them, even if a Ctrl-C
+		# arrives during the class compilation (not only during the search).
+		try:
+			status = self.createClassAndFunctionToGrep()
+			if status != True:
+				self.args['print'].badNews("Impossible to use the JAVA library to grep files: {0}".format(str(status)))
+				return status
+			worker_thread.start()
+			try:
+				while worker_thread.is_alive():
+					worker_thread.join(0.3)
+			except KeyboardInterrupt:
+				cancelled = True
+				self.args['print'].unknownNews("Ctrl-C received: cancelling the grep on the server...")
+				try:
+					self.args['dbcon'].cancel()
+				except Exception as e:
+					logging.warning("connection.cancel() failed: {0}".format(e))
+				worker_thread.join()
+			data = holder.get('data')
+			if cancelled:
+				self.args['print'].unknownNews("Grep cancelled. (Tip: --grep-timeout returns the partial matches found before the budget; a Ctrl-C cancel stops immediately with no partial output.)")
+				result = None
+			elif isinstance(data, Exception):
+				self.args['print'].badNews("Impossible to grep under `{0}`: {1}".format(startDir, self.cleanError(data)))
+				result = data
+			elif data is None or data[0][0] is None:
+				self.args['print'].unknownNews("No match for `{0}` under `{1}` (or the directory is not listable)".format(pattern, startDir))
+				result = ''
+			else:
+				raw = data[0][0].read()
+				result = self.__handleGrepResult__(raw, startDir, pattern, timeout, printResponse)
+		finally:
+			self.deleteClassAndFunctionToGrep()
+		return result
+
+	def __handleGrepResult__(self, raw, startDir, pattern, timeout, printResponse):
+		'''
+		Parse the osgrep return (first line is "STATUS <OK|TIMEOUT|TRUNCATED> files=<n> matches=<m>",
+		the rest is "path:lineNo:line" entries), print it and warn when the results are partial.
+		Returns the body (matches text) or '' when there is no match.
+		'''
+		if raw == "NOTFOUND":
+			self.args['print'].unknownNews("The start directory `{0}` does not exist (or is not visible to this user)".format(startDir))
+			return ''
+		if raw.startswith("Exception"):
+			self.args['print'].badNews("Impossible to grep under `{0}`: {1}".format(startDir, raw))
+			return raw
+		nl = raw.find("\n")
+		header = raw[:nl] if nl >= 0 else raw
+		body = raw[nl+1:] if nl >= 0 else ""
+		status, nbFiles, nbMatches = "OK", "?", "?"
+		parts = header.split()
+		if len(parts) >= 2 and parts[0] == "STATUS":
+			status = parts[1]
+			for p in parts[2:]:
+				if p.startswith("files="): nbFiles = p[6:]
+				elif p.startswith("matches="): nbMatches = p[8:]
+		if body.strip() == "" or nbMatches == "0":
+			self.args['print'].unknownNews("No match for `{0}` under `{1}` (scanned {2} file(s))".format(pattern, startDir, nbFiles))
+		else:
+			self.args['print'].goodNews("Found {0} match(es) for `{1}` under `{2}` (scanned {3} file(s)):".format(nbMatches, pattern, startDir, nbFiles))
+			if printResponse == True:
+				self.args['print'].printOSCmdOutput(body.rstrip("\n"))
+		if status == "TIMEOUT":
+			self.args['print'].printImportantNotice("The {0}s time budget was reached: results are PARTIAL. Raise --grep-timeout or narrow the start directory.".format(timeout))
+		elif status == "TRUNCATED":
+			self.args['print'].printImportantNotice("A size/match limit was reached: results are PARTIAL. Narrow the pattern or the start directory.")
+		return body
+
 	def createClassAndFunctionToDrives(self):
 		'''
 		CREATE AND COMPILE the OSListRoots JAVA CLASS and the function to call it
@@ -1285,7 +1514,7 @@ def runjavaModule(args):
 	Run the JAVA module
 	'''
 	status = True
-	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "cat", "info", "rm", "stat", "mkdir", "find", "drives", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
+	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "cat", "info", "rm", "stat", "mkdir", "find", "grep", "drives", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
 	java = Java(args)
 	status = java.connection(stopIfError=True)
 	if args['test-module'] == True :
@@ -1334,6 +1563,10 @@ def runjavaModule(args):
 	if args['find'] != None:
 		args['print'].title("Find `{0}` under `{1}` on the {2} server (java.io.File)".format(args['find'][1],args['find'][0],args['server']))
 		status = java.findFile(startDir=args['find'][0], pattern=args['find'][1], printResponse=True)
+	#Option 1i2: recursively grep file CONTENTS with java.io (no OS command executed)
+	if args['grep'] != None:
+		args['print'].title("Grep `{0}` in files under `{1}` on the {2} server (java.io)".format(args['grep'][1],args['grep'][0],args['server']))
+		status = java.grepFiles(startDir=args['grep'][0], pattern=args['grep'][1], maxDepth=args['grep-max-depth'], timeout=args['grep-timeout'], printResponse=True)
 	#Option 1j: list filesystem roots (drives) with java.io.File (no OS command executed)
 	if args['drives'] == True:
 		args['print'].title("List filesystem roots (drives) on the {0} server (java.io.File.listRoots)".format(args['server']))

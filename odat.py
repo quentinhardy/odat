@@ -570,6 +570,7 @@ def main():
 	PPjava.add_argument('--ls',dest='ls',default=None,required=False,metavar='remotePath',help='list files/folders in a remote directory using java.io.File (no OS command executed)')
 	PPjava.add_argument('--upload',dest='upload',default=None,required=False,nargs=2,metavar=('localPath','remotePath'),help='upload a local file to the remote server using java.io (no OS command executed)')
 	PPjava.add_argument('--download',dest='download',default=None,required=False,nargs=2,metavar=('remotePath','localPath'),help='download a remote file to the local system using java.io (no OS command executed)')
+	PPjava.add_argument('--cat',dest='cat',default=None,required=False,metavar='remotePath',help='print a remote file to the terminal using java.io (no OS command executed; read-only twin of --download)')
 	PPjava.add_argument('--info',dest='info',action='store_true',required=False,help='get system information (os/user/java properties) using java.lang.System (no OS command executed)')
 	PPjava.add_argument('--rm',dest='rm',default=None,required=False,metavar='remotePath',help='delete a remote file or empty directory using java.io.File (no OS command executed)')
 	PPjava.add_argument('--stat',dest='stat',default=None,required=False,metavar='remotePath',help='show metadata (type, size, dates, perms) of a remote path using java.io.File (no OS command executed)')

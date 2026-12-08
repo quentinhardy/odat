@@ -625,6 +625,41 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSListRoots" AS
 			return status
 		return True
 
+	def __readRemoteFileBytes__(self, remotePath):
+		'''
+		Read a remote file into a bytearray via the OSDownloadFile engine (RandomAccessFile,
+		hex-encoded chunks returned as a CLOB, looping until EOF). The caller must have already
+		created the download class/functions (createClassAndFunctionToDownload).
+		Returns (ok, content): ok is True/False, content is a bytearray.
+		Shared by downloadFile (writes to disk) and catFile (prints to the terminal).
+		'''
+		CHUNK = 16000  # bytes per call => 32000 hex chars (per-chunk), returned as a CLOB
+		escapedPath = remotePath.replace("'", "''")
+		content = bytearray()
+		ok = True
+		offset = 0
+		while True:
+			data = self.__execQuery__(query=self.SOURCE_DOWNLOAD_EXEC.format(escapedPath, offset, CHUNK),ld=[])
+			if isinstance(data, Exception):
+				ok = False
+				self.args['print'].badNews("Impossible to read the file `{0}`: {1}".format(remotePath, self.cleanError(data)))
+				break
+			if data[0][0] == None:
+				break  # EOF: osdownload_raw returned "" and TO_CLOB('') is NULL
+			hexChunk = data[0][0].read()
+			if hexChunk.startswith('Exception'):
+				ok = False
+				self.args['print'].badNews("Read failed at offset {0}: {1}".format(offset, hexChunk))
+				break
+			try:
+				content += bytes.fromhex(hexChunk)
+			except ValueError:
+				ok = False
+				self.args['print'].badNews("Unexpected non-hex response while reading `{0}`".format(remotePath))
+				break
+			offset += CHUNK
+		return ok, content
+
 	def downloadFile(self, remotePath, localPath):
 		'''
 		Download a remote file to localPath using java.io (no OS command).
@@ -635,31 +670,7 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSListRoots" AS
 		if status != True:
 			self.args['print'].badNews("Impossible to use the JAVA library to download a file: {0}".format(str(status)))
 			return status
-		CHUNK = 16000  # bytes per call => 32000 hex chars (per-chunk), returned as a CLOB
-		escapedPath = remotePath.replace("'", "''")
-		content = bytearray()
-		ok = True
-		offset = 0
-		while True:
-			data = self.__execQuery__(query=self.SOURCE_DOWNLOAD_EXEC.format(escapedPath, offset, CHUNK),ld=[])
-			if isinstance(data, Exception):
-				ok = False
-				self.args['print'].badNews("Impossible to download the file `{0}`: {1}".format(remotePath, self.cleanError(data)))
-				break
-			if data[0][0] == None:
-				break  # EOF: osdownload_raw returned "" and TO_CLOB('') is NULL
-			hexChunk = data[0][0].read()
-			if hexChunk.startswith('Exception'):
-				ok = False
-				self.args['print'].badNews("Download failed at offset {0}: {1}".format(offset, hexChunk))
-				break
-			try:
-				content += bytes.fromhex(hexChunk)
-			except ValueError:
-				ok = False
-				self.args['print'].badNews("Unexpected non-hex response while downloading `{0}`".format(remotePath))
-				break
-			offset += CHUNK
+		ok, content = self.__readRemoteFileBytes__(remotePath)
 		self.deleteClassAndFunctionToDownload()
 		if ok == True:
 			try:
@@ -670,6 +681,29 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSListRoots" AS
 				self.args['print'].badNews("Downloaded the file but impossible to write it locally to `{0}`: {1}".format(localPath, str(e)))
 				return False
 			self.args['print'].goodNews("Downloaded `{0}` ({1} bytes) from the {2} server to `{3}`".format(remotePath, len(content), self.args['server'], localPath))
+		return ok
+
+	def catFile(self, remotePath, printResponse=True):
+		'''
+		Read a remote file and print it to the terminal using java.io (no OS command) - the
+		screen-output twin of --download. Same engine (RandomAccessFile, hex-encoded chunks via
+		a CLOB, looping until EOF), but the bytes are printed instead of written to a local file.
+		Read-only: the read FilePermission is enough (like --ls). Returns the content (bytes) on
+		success, else False/Exception.
+		'''
+		status = self.createClassAndFunctionToDownload()
+		if status != True:
+			self.args['print'].badNews("Impossible to use the JAVA library to read a file: {0}".format(str(status)))
+			return status
+		ok, content = self.__readRemoteFileBytes__(remotePath)
+		self.deleteClassAndFunctionToDownload()
+		if ok == True:
+			if printResponse == True:
+				# Decode for display only; undecodable bytes (binary files) become the replacement
+				# char so the terminal is not corrupted. The returned value stays the raw bytes.
+				self.args['print'].printOSCmdOutput(content.decode('utf-8', 'replace'))
+			self.args['print'].goodNews("Read `{0}` ({1} bytes) from the {2} server".format(remotePath, len(content), self.args['server']))
+			return bytes(content)
 		return ok
 
 	def createClassAndFunctionToInfo(self):
@@ -1251,7 +1285,7 @@ def runjavaModule(args):
 	Run the JAVA module
 	'''
 	status = True
-	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "info", "rm", "stat", "mkdir", "find", "drives", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
+	if checkOptionsGivenByTheUser(args,["test-module", "shell", "reverse-shell", "exec", "ls", "upload", "download", "cat", "info", "rm", "stat", "mkdir", "find", "drives", "create-file-CVE-2018-3004"]) == False : return EXIT_MISS_ARGUMENT
 	java = Java(args)
 	status = java.connection(stopIfError=True)
 	if args['test-module'] == True :
@@ -1276,6 +1310,10 @@ def runjavaModule(args):
 	if args['download'] != None:
 		args['print'].title("Download `{0}` from the {1} server to `{2}` (java.io)".format(args['download'][0],args['server'],args['download'][1]))
 		status = java.downloadFile(remotePath=args['download'][0], localPath=args['download'][1])
+	#Option 1d2: print a remote file to the terminal with java.io (no OS command executed)
+	if args['cat'] != None:
+		args['print'].title("Read `{0}` from the {1} server (java.io)".format(args['cat'],args['server']))
+		status = java.catFile(remotePath=args['cat'], printResponse=True)
 	#Option 1e: show system information via java.lang.System (no OS command executed)
 	if args['info'] == True:
 		args['print'].title("Get system information from the {0} server (java.lang.System)".format(args['server']))

@@ -562,6 +562,9 @@ def main():
 	PPdbmsscheduler.add_argument('--reverse-shell',dest='reverse-shell',required=False,nargs=2,metavar=('ip','port'),help='get a reverse shell. Use Python on Linux targets. On Windows, uses Powershell (download a script file and executes it remotely)')
 	PPdbmsscheduler.add_argument('--cmd-exe', dest='cmd-exe', action='store_true', help='execute command in a "cmd.exe /c" (for --exec with Windows target only)')
 	PPdbmsscheduler.add_argument('--make-download', dest='make-download', required=False, nargs=2, metavar=('urlToFile', 'remotefilePath'), help='make the windows target download a local file with powershell over http')
+	PPdbmsscheduler.add_argument('--get-file', dest='get-file', default=None, required=False, nargs=2, metavar=('remotePath', 'localPath'), help='download a remote file to the local system with DBMS_SCHEDULER.get_file (binary-safe BLOB, no OS command; needs the CREATE EXTERNAL JOB privilege)')
+	PPdbmsscheduler.add_argument('--sched-credential', dest='sched-credential', default=None, required=False, metavar='credentialName', help='Scheduler credential name for --get-file (required on 12c+; create with DBMS_CREDENTIAL.CREATE_CREDENTIAL). NULL/omitted only works on 11g')
+	PPdbmsscheduler.add_argument('--source-host', dest='source-host', default=None, required=False, metavar='host', help='source host for --get-file (omit to read from the database server host itself)')
 	PPdbmsscheduler.add_argument('--test-module',dest='test-module',action='store_true',help='test the module before use it')
 	#1.8- Parent parser: Java 
 	PPjava = argparse.ArgumentParser(add_help=False,formatter_class=myFormatterClass)

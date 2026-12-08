@@ -27,6 +27,12 @@ class Oradbg (OracleDatabase):
 		REQUEST = "alter system set \"_oradbg_pathname\"='{0}'".format(cmd)
 		response = self.__execPLSQL__(REQUEST)
 		if isinstance(response,Exception):
+			if "ORA-02065" in self.cleanError(response):
+				# On some versions (e.g. 11.1) _oradbg_pathname is not settable via ALTER SYSTEM
+				# (ORA-02065: illegal option for ALTER SYSTEM) -> the technique is unavailable here.
+				msg = "oradbg is unsupported on this Oracle version: the hidden _oradbg_pathname parameter cannot be set via ALTER SYSTEM (ORA-02065)"
+				logging.info(msg)
+				return ErrorSQLRequest(msg)
 			logging.info("Impossible to set _oradbg_pathname: '{0}'".format(self.cleanError(response)))
 			return response
 		else:
@@ -53,7 +59,9 @@ class Oradbg (OracleDatabase):
 		status = self.execOSCommand(cmd=command)
 		if status == True :
 			self.args['print'].goodNews("OK")
-		else : 
+		elif isinstance(status,Exception) and "ORA-02065" in str(status) :
+			self.args['print'].badNews("KO - unsupported on this Oracle version (_oradbg_pathname not settable via ALTER SYSTEM, ORA-02065)")
+		else :
 			self.args['print'].badNews("KO")
 
 
@@ -74,6 +82,8 @@ def runOradbgModule(args):
 		status = oradbg.execOSCommand(args['exec'])
 		if status == True:
 			args['print'].goodNews("The `{0}` command was executed on the {1} server (probably)".format(args['exec'],args['server']))
+		elif isinstance(status,Exception) and "ORA-02065" in str(status) :
+			args['print'].badNews("oradbg is unsupported on this Oracle version: _oradbg_pathname cannot be set via ALTER SYSTEM (ORA-02065). The `{0}` command was not executed.".format(args['exec']))
 		else :
 			args['print'].badNews("The `{0}` command was not executed on the {1} server: {2}".format(args['exec'],args['server'],str(status)))
 	oradbg.close()

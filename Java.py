@@ -278,10 +278,37 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSMakeDir" AS
 		return "Exception: " + ex.getMessage();
 	  }
 	}
+	// Return (shallowest first, newline-separated) the directories that mkdirs(path) would have to
+	// CREATE, i.e. path and each non-existing ancestor up to the first ancestor that already exists.
+	// These are exactly the dirs that need a FilePermission "write" grant (mkdir checks write on each
+	// created dir, not on the existing parent), so --allow-fileio can grant precisely them.
+	public static String missing(String path) {
+	  try {
+		StringBuffer sb = new StringBuffer();
+		File cur = new File(path);
+		StringBuffer rev = new StringBuffer();
+		java.util.ArrayList list = new java.util.ArrayList();
+		while (cur != null) {
+		  boolean exists;
+		  try { exists = cur.exists(); } catch (Exception e) { exists = false; }
+		  if (exists) { break; }
+		  String ap;
+		  try { ap = cur.getAbsolutePath(); } catch (Exception e) { ap = cur.getPath(); }
+		  list.add(ap);
+		  cur = cur.getParentFile();
+		}
+		for (int i = list.size() - 1; i >= 0; i--) { sb.append((String) list.get(i)); sb.append("\n"); }
+		return sb.toString();
+	  } catch (Exception ex) {
+		return "Exception: " + ex.getMessage();
+	  }
+	}
   }"""
 		self.SOURCE_MKDIR_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osmkdir (p_path IN VARCHAR2) RETURN VARCHAR2 AS LANGUAGE JAVA NAME 'OSMakeDir.make (java.lang.String) return java.lang.String';"
+		self.SOURCE_MKDIR_MISSING_CREATE_FUNCTION = "CREATE OR REPLACE FUNCTION osmkdir_missing (p_path IN VARCHAR2) RETURN VARCHAR2 AS LANGUAGE JAVA NAME 'OSMakeDir.missing (java.lang.String) return java.lang.String';"
 		self.SOURCE_DROP_MKDIR_CLASS = "DROP JAVA SOURCE \"OSMakeDir\""
 		self.SOURCE_DROP_MKDIR_FUNCTION = "DROP FUNCTION osmkdir"
+		self.SOURCE_DROP_MKDIR_MISSING_FUNCTION = "DROP FUNCTION osmkdir_missing"
 		# Recursively find files/dirs whose name contains a pattern (case-insensitive) under a start
 		# directory, with java.io.File.listFiles() (runs inside the JVM; no OS command). Read-only, so
 		# the read FilePermission is enough (like --ls). A subtree we cannot list (permission denied) is
@@ -996,14 +1023,21 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSListRoots" AS
 		if isinstance(status,Exception):
 			logging.info("Impossible to create function to call java: {0}".format(self.cleanError(status)))
 			return status
+		status = self.__execPLSQL__(self.SOURCE_MKDIR_MISSING_CREATE_FUNCTION)
+		if isinstance(status,Exception):
+			logging.info("Impossible to create function to call java: {0}".format(self.cleanError(status)))
+			return status
 		return True
 
 	def deleteClassAndFunctionToMkdir(self):
 		'''
-		Delete the OSMakeDir JAVA CLASS and the created function
+		Delete the OSMakeDir JAVA CLASS and the created functions
 		'''
 		logging.info("Delete the PL/SQL function and java class created for mkdir")
 		status = self.__execPLSQL__(self.SOURCE_DROP_MKDIR_FUNCTION)
+		if isinstance(status,Exception):
+			logging.warning("Impossible to drop the function: {0}".format(self.cleanError(status)))
+		status = self.__execPLSQL__(self.SOURCE_DROP_MKDIR_MISSING_FUNCTION)
 		if isinstance(status,Exception):
 			logging.warning("Impossible to drop the function: {0}".format(self.cleanError(status)))
 		status = self.__execPLSQL__(self.SOURCE_DROP_MKDIR_CLASS)
@@ -1012,13 +1046,31 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSListRoots" AS
 			return status
 		return True
 
+	def __allowMkdirParents__(self, remotePath, cursor):
+		'''
+		Grant java.io.FilePermission "write" on exactly the directories that mkdirs(remotePath) will
+		create (the target plus each missing parent, as reported by osmkdir_missing), so a nested
+		--mkdir works for a low-priv user. Existing ancestors are not granted (mkdir only checks write
+		on the dirs it creates), so the grant stays minimal. Falls back to granting only the leaf if
+		the missing-parent probe is unavailable. Uses the caller's cursor.
+		'''
+		dirs = []
+		try:
+			raw = cursor.callfunc('osmkdir_missing', str, [remotePath])
+			if raw and not raw.startswith('Exception'):
+				dirs = [d for d in raw.split('\n') if d.strip() != '']
+		except Exception as e:
+			logging.info("osmkdir_missing probe failed: {0}".format(self.cleanError(e)))
+		if not dirs:
+			dirs = [remotePath]  # fallback: at least the leaf
+		for d in dirs:
+			self.allowJavaFileIO(d, 'write')
+
 	def makeDirectory(self, remotePath):
 		'''
 		Create a remote directory (and any missing parents) using java.io.File.mkdirs() (no OS command).
 		Needs java.io.FilePermission "<path>", "write". Returns True on success, else False/Exception.
 		'''
-		if self.args.get('allowFileIOJava') == True:
-			self.allowJavaFileIO(remotePath, 'write')
 		status = self.createClassAndFunctionToMkdir()
 		if status != True:
 			self.args['print'].badNews("Impossible to use the JAVA library to create a directory: {0}".format(str(status)))
@@ -1026,6 +1078,11 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSListRoots" AS
 		ok = False
 		cursor = self.args['dbcon'].cursor()
 		try:
+			# Auto-grant write on every directory mkdirs() will actually create (the target and each
+			# missing parent), so a nested --mkdir works for a low-priv user. Existing ancestors are
+			# NOT granted (mkdir only checks write on created dirs), keeping the grant minimal.
+			if self.args.get('allowFileIOJava') == True:
+				self.__allowMkdirParents__(remotePath, cursor)
 			res = cursor.callfunc('osmkdir', str, [remotePath])
 			if res == "OK":
 				self.args['print'].goodNews("Created the directory `{0}` on the {1} server".format(remotePath, self.args['server']))

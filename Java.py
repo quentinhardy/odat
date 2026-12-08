@@ -385,6 +385,25 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSListRoots" AS
 		logging.info(f"Allow executing /bin/sh over java for current user done")
 		return True
 
+	def allowJavaFileIO(self, remotePath, action):
+		'''
+		Grant the current DB user a java.io.FilePermission on remotePath for the given action
+		('read'/'write'/'delete'/'execute'), so that --upload/--rm/--mkdir (and the read-only
+		ops) can touch that path over java. This runs DBMS_JAVA.GRANT_PERMISSION, which itself
+		requires a privileged user (JAVA_ADMIN-level): on a low-privileged account it fails and
+		the op keeps printing the usual "a privileged user can run ..." hint.
+		Returns True on success, else False.
+		'''
+		logging.info("Trying to grant java.io.FilePermission '{0}' on '{1}' to the current db user ({2})".format(action, remotePath, self.args['user']))
+		response = self.__execProc__("DBMS_JAVA.GRANT_PERMISSION",options=(self.args['user'].upper(), "SYS:java.io.FilePermission", remotePath, action))
+		if isinstance(response,Exception):
+			logging.info("Impossible to grant '{0}' on '{1}' to the current db user {2}: {3}".format(action, remotePath, self.args['user'], self.cleanError(response)))
+			self.args['print'].printImportantNotice("Could not auto-grant java.io.FilePermission '{0}' on `{1}` to {2} (the current user is probably not privileged enough to run DBMS_JAVA.GRANT_PERMISSION)".format(action, remotePath, self.args['user'].upper()))
+			return False
+		logging.info("Granted '{0}' on '{1}' over java for the current user".format(action, remotePath))
+		self.args['print'].goodNews("Auto-granted java.io.FilePermission '{0}' on `{1}` to the current user ({2})".format(action, remotePath, self.args['user'].upper()))
+		return True
+
 	def createClassAndFunctionToExecOsCmd(self):
 		'''
 		CREATE AND COMPILE JAVA CLASS and CREATE FUNCTION TO CALL JAVA
@@ -535,6 +554,8 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSListRoots" AS
 		except Exception as e:
 			self.args['print'].badNews("Impossible to read the local file `{0}`: {1}".format(localPath, str(e)))
 			return False
+		if self.args.get('allowFileIOJava') == True:
+			self.allowJavaFileIO(remotePath, 'write')
 		status = self.createClassAndFunctionToUpload()
 		if status != True:
 			self.args['print'].badNews("Impossible to use the JAVA library to upload a file: {0}".format(str(status)))
@@ -738,6 +759,8 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSListRoots" AS
 		Delete a remote file (or empty directory) using java.io.File.delete() (no OS command).
 		Needs java.io.FilePermission "<path>", "delete". Returns True on success, else False/Exception.
 		'''
+		if self.args.get('allowFileIOJava') == True:
+			self.allowJavaFileIO(remotePath, 'delete')
 		status = self.createClassAndFunctionToRemove()
 		if status != True:
 			self.args['print'].badNews("Impossible to use the JAVA library to remove a file: {0}".format(str(status)))
@@ -860,6 +883,8 @@ CREATE OR REPLACE AND COMPILE JAVA SOURCE NAMED "OSListRoots" AS
 		Create a remote directory (and any missing parents) using java.io.File.mkdirs() (no OS command).
 		Needs java.io.FilePermission "<path>", "write". Returns True on success, else False/Exception.
 		'''
+		if self.args.get('allowFileIOJava') == True:
+			self.allowJavaFileIO(remotePath, 'write')
 		status = self.createClassAndFunctionToMkdir()
 		if status != True:
 			self.args['print'].badNews("Impossible to use the JAVA library to create a directory: {0}".format(str(status)))

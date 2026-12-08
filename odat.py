@@ -578,6 +578,7 @@ def main():
 	PPjava.add_argument('--drives',dest='drives',action='store_true',required=False,help='list filesystem roots (drive letters on Windows, / on Linux) using java.io.File (no OS command executed)')
 	PPjava.add_argument('--shell',dest='shell',action='store_true',required=False,help='get a shell on the remote system')
 	PPjava.add_argument('--allow-sh',dest='allowShJava',action='store_true',required=False,help='Allow executing /bin/sh for current user for java')
+	PPjava.add_argument('--allow-fileio',dest='allowFileIOJava',action='store_true',required=False,help='before --upload/--rm/--mkdir, auto-grant the current user the needed java.io.FilePermission (write/delete) on the target path (requires a privileged user; like --allow-sh but for file I/O)')
 	PPjava.add_argument('--path-shell',dest='path-shell',default="/bin/sh",required=False,help='specify path to shell (default: %(default)s)')
 	PPjava.add_argument('--reverse-shell',dest='reverse-shell',required=False,nargs=2,metavar=('ip','port'),help='get a reverse shell')
 	PPjava.add_argument('--create-file-CVE-2018-3004',dest='create-file-CVE-2018-3004',required=False,nargs=2,metavar=('data','filename'),help='create (or append to) a file with CVE-2018-3004 (Bypass built in Oracle JVM security)')

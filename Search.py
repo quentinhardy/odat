@@ -301,24 +301,31 @@ class Search (OracleDatabase):
 
 	def __getAllAccessibleTables__(self, includeSystem=False):
 		'''
-		Return [{'owner':.., 'table_name':..}, ...] for every table the current user can read (all_tables).
+		Return [{'owner':.., 'table_name':..}, ...] for every table AND view the current user can read
+		(all_tables UNION all_views; materialized views are already covered via their all_tables container).
 		includeSystem=False (default) excludes Oracle-maintained/system schemas: on 12c+ via the
 		authoritative all_users.oracle_maintained='N'; on older versions that lack that column (e.g. 11.1)
 		it falls back to the static SYSTEM_SCHEMAS_EXCLUDE list plus APEX_%/FLOWS_% patterns.
-		Returns an Exception on error.
+		Returns an Exception on error. (UNION already de-duplicates, so no DISTINCT needed.)
 		'''
 		if includeSystem == True:
-			return self.__execQuery__(query="SELECT DISTINCT owner, table_name FROM all_tables", ld=['owner','table_name'])
+			q = ("SELECT owner, table_name FROM all_tables "
+				"UNION SELECT owner, view_name FROM all_views")
+			return self.__execQuery__(query=q, ld=['owner','table_name'])
 		# 12c+: oracle_maintained is authoritative
-		q12 = ("SELECT DISTINCT t.owner, t.table_name FROM all_tables t, all_users u "
-			"WHERE t.owner = u.username AND u.oracle_maintained = 'N'")
+		q12 = ("SELECT t.owner, t.table_name FROM all_tables t, all_users u "
+			"WHERE t.owner = u.username AND u.oracle_maintained = 'N' "
+			"UNION SELECT v.owner, v.view_name FROM all_views v, all_users u "
+			"WHERE v.owner = u.username AND u.oracle_maintained = 'N'")
 		res = self.__execQuery__(query=q12, ld=['owner','table_name'])
 		if not isinstance(res, Exception):
 			return res
 		logging.info("all_users.oracle_maintained not available (pre-12c?); using the static system-schema exclusion list")
 		excl = ','.join("'{0}'".format(s) for s in self.SYSTEM_SCHEMAS_EXCLUDE)
-		qOld = ("SELECT DISTINCT owner, table_name FROM all_tables WHERE owner NOT IN ({0}) "
-			"AND owner NOT LIKE 'APEX\\_%' ESCAPE '\\' AND owner NOT LIKE 'FLOWS\\_%' ESCAPE '\\'".format(excl))
+		notSys = ("owner NOT IN ({0}) AND owner NOT LIKE 'APEX\\_%' ESCAPE '\\' "
+			"AND owner NOT LIKE 'FLOWS\\_%' ESCAPE '\\'").format(excl)
+		qOld = ("SELECT owner, table_name FROM all_tables WHERE {0} "
+			"UNION SELECT owner, view_name FROM all_views WHERE {0}").format(notSys)
 		return self.__execQuery__(query=qOld, ld=['owner','table_name'])
 
 	def __renderDumpRows__(self, columnNames, rows):

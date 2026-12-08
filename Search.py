@@ -210,13 +210,20 @@ class Search (OracleDatabase):
 	def __resolveTable__(self, owner, tableName):
 		'''
 		Resolve a table name to a list of (owner, table_name) dicts via all_tables.
-		If owner is specified, filters by owner and table_name.
-		If owner is None, filters by table_name only (all schemas).
+		owner/tableName may contain SQL LIKE wildcards: '%' (any string) and '_' (any single char).
+		A token containing '%' is matched with LIKE, so 'HR.%LOG%' (schema HR, tables whose name
+		contains LOG), '%.EMPLOYEES' (EMPLOYEES in every schema) or '%' (every accessible table) work.
+		A token WITHOUT '%' keeps an exact '=' match, so existing exact dumps are unaffected and a
+		literal '_' in a real table name is not treated as a wildcard.
+		If owner is None, matches the table across all schemas.
 		'''
+		def __predicate__(col, value):
+			# LIKE only when the user actually wrote a '%' wildcard; otherwise exact match.
+			return "{0} LIKE '{1}'".format(col, value) if '%' in value else "{0} = '{1}'".format(col, value)
+		conds = [__predicate__('table_name', tableName)]
 		if owner is not None:
-			query = "SELECT DISTINCT owner, table_name FROM all_tables WHERE owner='{0}' AND table_name='{1}'".format(owner, tableName)
-		else:
-			query = "SELECT DISTINCT owner, table_name FROM all_tables WHERE table_name='{0}'".format(tableName)
+			conds.insert(0, __predicate__('owner', owner))
+		query = "SELECT DISTINCT owner, table_name FROM all_tables WHERE {0}".format(' AND '.join(conds))
 		results = self.__execQuery__(query=query, ld=['owner', 'table_name'])
 		if isinstance(results, Exception):
 			logging.warning("Impossible to resolve table '{0}': {1}".format(tableName, results))

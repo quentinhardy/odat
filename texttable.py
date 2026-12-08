@@ -380,7 +380,10 @@ class Texttable:
                 if x is None:
                     return str(x)
                 else:
-                    return str(x.encode('utf-8'))
+                    # x is a non-string, non-None cell (e.g. a datetime from a table dump): str() it
+                    # directly. The old str(x.encode('utf-8')) crashed on any object without .encode()
+                    # (datetime -> AttributeError), e.g. search --basic-info on sys.registry$history.
+                    return str(x)
 
         """
         n = self._precision

@@ -9,7 +9,7 @@ from openpyxl import Workbook
 # a suffix after our own truncation. The file is still valid.
 warnings.filterwarnings("ignore", message="Title is more than 31 characters", category=UserWarning, module="openpyxl")
 from Constants import *
-from Utils import checkOptionsGivenByTheUser, getScreenSize
+from Utils import checkOptionsGivenByTheUser, getScreenSize, ErrorSQLRequest
 from texttable import Texttable
 
 class Search (OracleDatabase):
@@ -232,7 +232,50 @@ class Search (OracleDatabase):
 			logging.warning("Table '{0}' not found or not accessible".format(tableName))
 		return results
 
-	def dumpTables(self, dumpArgs, dumpFile=None):
+	def __streamDumpRows__(self, baseQuery, fetchLimit):
+		'''
+		Execute a dump SELECT and return (columnNames, rows), reading in batches with fetchmany
+		(never a single fetchall of a whole table). Each cell is converted to str (repr on failure),
+		like __execThisQuery__(stringOnly=True).
+		- fetchLimit > 0: cap the rows both DB-side (WHERE ROWNUM <= fetchLimit, portable 11.1->21c)
+		  and client-side. fetchLimit == 0 (or less): no limit, all rows.
+		Returns an Exception (ErrorSQLRequest) on error.
+		'''
+		query = baseQuery
+		if fetchLimit and fetchLimit > 0:
+			query = "{0} WHERE ROWNUM <= {1}".format(baseQuery, int(fetchLimit))
+		cursor = self.args['dbcon'].cursor()
+		try:
+			if self.args['show_sql_requests'] == True: logging.info("SQL request executed: {0}".format(query))
+			cursor.execute(query)
+		except Exception as e:
+			logging.info("Impossible to execute the query {0}: '{1}'".format(repr(query), self.cleanError(e)))
+			cursor.close()
+			return ErrorSQLRequest(e)
+		columnNames = [d[0] for d in cursor.description]
+		rows = []
+		batch = 1000
+		try:
+			cursor.arraysize = batch
+			while True:
+				chunk = cursor.fetchmany(batch)
+				if not chunk: break
+				for r in chunk:
+					aRow = []
+					for v in r:
+						try: aRow.append(str(v))
+						except Exception: aRow.append(repr(v))
+					rows.append(aRow)
+					if fetchLimit and fetchLimit > 0 and len(rows) >= fetchLimit: break
+				if fetchLimit and fetchLimit > 0 and len(rows) >= fetchLimit: break
+		except Exception as e:
+			logging.warning("Impossible to fetch rows of {0}: `{1}`".format(repr(query), self.cleanError(e)))
+			cursor.close()
+			return ErrorSQLRequest(e)
+		cursor.close()
+		return columnNames, rows
+
+	def dumpTables(self, dumpArgs, dumpFile=None, maxRows=100):
 		'''
 		Dump data from one or more tables.
 		- dumpArgs: list of strings from the command line, e.g. ['HR.EMPLOYEES', 'USERS:PWD,LOGIN']
@@ -240,6 +283,8 @@ class Search (OracleDatabase):
 		- dumpFile: base filename for output files (without extension).
 		  If specified, generates both <dumpFile>.csv and <dumpFile>.xlsx.
 		  If None, output is printed as texttable to stdout.
+		- maxRows: max rows dumped per table (default 100). 0 (or less) = no limit (all rows).
+		  Enforced DB-side via ROWNUM and read with fetchmany so a huge table is never fully buffered.
 		'''
 		self.__usedSheetNames__ = {}
 		outputString = ""
@@ -281,17 +326,23 @@ class Search (OracleDatabase):
 				colList = ', '.join(colParts)
 			else:
 				colList = '*'
-			query = 'SELECT {0} FROM "{1}"."{2}"'.format(colList, tableOwner, tableTableName)
-			logging.info("Dumping {0}.{1} with query: {2}".format(tableOwner, tableTableName, query))
-			results = self.__execThisQuery__(query=query, getColumnNames=True, stringOnly=True)
+			baseQuery = 'SELECT {0} FROM "{1}"."{2}"'.format(colList, tableOwner, tableTableName)
+			logging.info("Dumping {0}.{1} with query: {2} (maxRows={3})".format(tableOwner, tableTableName, baseQuery, maxRows))
+			# Fetch one more than maxRows so we can tell a table that was truncated from one that
+			# happens to hold exactly maxRows rows. 0 (or less) => no limit.
+			fetchLimit = (maxRows + 1) if (maxRows and maxRows > 0) else 0
+			results = self.__streamDumpRows__(baseQuery, fetchLimit)
 			if isinstance(results, Exception):
 				logging.warning("Impossible to dump table '{0}'.'{1}': {2}".format(tableOwner, tableTableName, results))
 				continue
-			if results == [] or results == [()]:
+			columnNames, rows = results
+			capped = False
+			if maxRows and maxRows > 0 and len(rows) > maxRows:
+				rows = rows[:maxRows]
+				capped = True
+			if not rows:
 				logging.info("Table '{0}'.'{1}' is empty or returned no data".format(tableOwner, tableTableName))
 				continue
-			columnNames = list(results[0])
-			rows = results[1:]
 			if dumpFile is not None:
 				# Write to CSV
 				csvWriter.writerow(['{0}.{1}'.format(tableOwner, tableTableName)])
@@ -306,7 +357,8 @@ class Search (OracleDatabase):
 				for row in rows:
 					ws.append(list(row))
 			else:
-				outputString += "\n[+] {0}.{1} ({2} rows)\n".format(tableOwner, tableTableName, len(rows))
+				cappedNote = " (capped at {0}, use --max-rows 0 for all)".format(maxRows) if capped else ""
+				outputString += "\n[+] {0}.{1} ({2} rows){3}\n".format(tableOwner, tableTableName, len(rows), cappedNote)
 				resultsToTable = [columnNames]
 				for row in rows:
 					resultsToTable.append(list(row))
@@ -677,7 +729,7 @@ def runSearchModule(args):
 			args['print'].title("Dumping tables to '{0}.csv' and '{1}.xlsx'".format(baseName, baseName))
 		else:
 			args['print'].title("Dumping tables: {0}".format(', '.join(args['dump'])))
-		output = search.dumpTables(dumpArgs=args['dump'], dumpFile=args['dump-file'])
+		output = search.dumpTables(dumpArgs=args['dump'], dumpFile=args['dump-file'], maxRows=args['max-rows'])
 		if args['dump-file'] is not None:
 			baseName = os.path.splitext(args['dump-file'])[0]
 			args['print'].goodNews("Data written to '{0}.csv' and '{1}.xlsx'".format(baseName, baseName))

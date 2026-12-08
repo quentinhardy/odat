@@ -21,6 +21,13 @@ class Search (OracleDatabase):
 	REQ_VALUE_IN_COLUMN = 'SELECT "{0}" FROM "{1}"."{2}" WHERE "{0}" is not null and rownum = 1' #{0}==column, {1}==database, {2}==table
 	REQ_COUNT_ROWS_IN_TABLE = 'SELECT COUNT(*) AS nb FROM "{0}"."{1}"' #{0}==owner, {1}==table
 	REQ_GET_ALL_NO_SYSTEM_TABLES = "SELECT DISTINCT owner, table_name FROM all_tables WHERE owner not in ('SYS','SYSTEM')"
+	# Oracle-maintained schemas to skip for --dump-all on versions without all_users.oracle_maintained
+	# (e.g. 11.1). On 12c+ the authoritative oracle_maintained flag is used instead (see __getAllAccessibleTables__).
+	SYSTEM_SCHEMAS_EXCLUDE = ("SYS","SYSTEM","SYSAUX","OUTLN","DBSNMP","APPQOSSYS","AUDSYS","GSMADMIN_INTERNAL",
+		"OJVMSYS","DVSYS","DVF","LBACSYS","MDSYS","OLAPSYS","ORDDATA","ORDSYS","ORDPLUGINS","SI_INFORMTN_SCHEMA",
+		"CTXSYS","EXFSYS","XDB","ANONYMOUS","WMSYS","XS$NULL","GSMCATUSER","GSMUSER","SYSBACKUP","SYSDG","SYSKM",
+		"SYSRAC","REMOTE_SCHEDULER_AGENT","SYS$UMF","DIP","ORACLE_OCM","DBSFWUSER","GGSYS","MDDATA","TSMSYS",
+		"SPATIAL_CSW_ADMIN_USR","SPATIAL_WFS_ADMIN_USR","FLOWS_FILES","APEX_PUBLIC_USER","SYSMAN","MGMT_VIEW")
 	REQ_GET_COLUMNS_FOR_TABLE = "SELECT column_name, data_type FROM all_tab_columns WHERE table_name='{0}' and owner='{1}'" #{0}==table name, {1}==owner
 	DEFAULT_VALUE_EMPTY_COLUMN = "(Empty Column)"
 	DEFAULT_VALUE_UNKNOWN = "(Unknown)"
@@ -261,7 +268,68 @@ class Search (OracleDatabase):
 		cursor.close()
 		return columnNames, rows
 
-	def dumpTables(self, dumpArgs, dumpFile=None, maxRows=100):
+	def __getAllAccessibleTables__(self, includeSystem=False):
+		'''
+		Return [{'owner':.., 'table_name':..}, ...] for every table the current user can read (all_tables).
+		includeSystem=False (default) excludes Oracle-maintained/system schemas: on 12c+ via the
+		authoritative all_users.oracle_maintained='N'; on older versions that lack that column (e.g. 11.1)
+		it falls back to the static SYSTEM_SCHEMAS_EXCLUDE list plus APEX_%/FLOWS_% patterns.
+		Returns an Exception on error.
+		'''
+		if includeSystem == True:
+			return self.__execQuery__(query="SELECT DISTINCT owner, table_name FROM all_tables", ld=['owner','table_name'])
+		# 12c+: oracle_maintained is authoritative
+		q12 = ("SELECT DISTINCT t.owner, t.table_name FROM all_tables t, all_users u "
+			"WHERE t.owner = u.username AND u.oracle_maintained = 'N'")
+		res = self.__execQuery__(query=q12, ld=['owner','table_name'])
+		if not isinstance(res, Exception):
+			return res
+		logging.info("all_users.oracle_maintained not available (pre-12c?); using the static system-schema exclusion list")
+		excl = ','.join("'{0}'".format(s) for s in self.SYSTEM_SCHEMAS_EXCLUDE)
+		qOld = ("SELECT DISTINCT owner, table_name FROM all_tables WHERE owner NOT IN ({0}) "
+			"AND owner NOT LIKE 'APEX\\_%' ESCAPE '\\' AND owner NOT LIKE 'FLOWS\\_%' ESCAPE '\\'".format(excl))
+		return self.__execQuery__(query=qOld, ld=['owner','table_name'])
+
+	def __renderDumpRows__(self, columnNames, rows):
+		'''
+		Render dumped rows for stdout. Uses Texttable, but falls back to a plain pipe-separated
+		layout when Texttable cannot fit the table (a wide table with many columns makes its
+		per-column width go negative -> textwrap "invalid width" ValueError, e.g. SYS.TAB$).
+		Always returns a string; never raises.
+		'''
+		try:
+			resultsToTable = [columnNames]
+			for row in rows:
+				resultsToTable.append(list(row))
+			table = Texttable(max_width=getScreenSize()[1])
+			table.set_deco(Texttable.HEADER)
+			table.add_rows(resultsToTable)
+			return table.draw() + '\n'
+		except Exception as e:
+			logging.info("Texttable could not render the table ({0}); falling back to plain output".format(self.cleanError(e)))
+			out = "    (table too wide for a formatted display - plain output; use --dump-file for a clean XLSX)\n"
+			out += " | ".join(str(c) for c in columnNames) + "\n"
+			for row in rows:
+				out += " | ".join(("" if c is None else str(c)) for c in row) + "\n"
+			return out + '\n'
+
+	def dumpAllTables(self, dumpFile, maxRows=100, includeSystem=False):
+		'''
+		Dump every table the current user can read into <dumpFile>.xlsx (one sheet per table).
+		Excludes Oracle system/maintained schemas unless includeSystem=True. Reuses dumpTables.
+		Returns dumpTables' output, [] if no accessible table, or an Exception on listing error.
+		'''
+		allTables = self.__getAllAccessibleTables__(includeSystem=includeSystem)
+		if isinstance(allTables, Exception):
+			logging.warning("Impossible to list accessible tables: {0}".format(allTables))
+			return allTables
+		if not allTables:
+			return []
+		logging.info("--dump-all: {0} accessible table(s) to dump (includeSystem={1})".format(len(allTables), includeSystem))
+		tasks = [(t['owner'], t['table_name'], None) for t in allTables]
+		return self.dumpTables(dumpArgs=None, dumpFile=dumpFile, maxRows=maxRows, preResolvedTasks=tasks)
+
+	def dumpTables(self, dumpArgs, dumpFile=None, maxRows=100, preResolvedTasks=None):
 		'''
 		Dump data from one or more tables.
 		- dumpArgs: list of strings from the command line, e.g. ['HR.EMPLOYEES', 'USERS:PWD,LOGIN']
@@ -271,6 +339,8 @@ class Search (OracleDatabase):
 		  If None, output is printed as texttable to stdout.
 		- maxRows: max rows dumped per table (default 100). 0 (or less) = no limit (all rows).
 		  Enforced DB-side via ROWNUM and read with fetchmany so a huge table is never fully buffered.
+		- preResolvedTasks: optional list of (owner, table_name, columns) tuples already resolved
+		  (used by dumpAllTables), bypassing dumpArgs parsing/resolution.
 		'''
 		self.__usedSheetNames__ = {}
 		outputString = ""
@@ -284,13 +354,16 @@ class Search (OracleDatabase):
 			baseName = os.path.splitext(dumpFile)[0]
 			xlsxPath = baseName + '.xlsx'
 			wb = Workbook(write_only=True)
-		# First pass: resolve all tables and build a list of (owner, table_name, columns) tasks
+		# First pass: build a list of (owner, table_name, columns) tasks (resolve dumpArgs unless pre-resolved)
 		tasks = []
-		for arg in dumpArgs:
-			owner, tableName, columns = self.__parseDumpArg__(arg)
-			resolved = self.__resolveTable__(owner, tableName)
-			for aTable in resolved:
-				tasks.append((aTable['owner'], aTable['table_name'], columns))
+		if preResolvedTasks is not None:
+			tasks = preResolvedTasks
+		else:
+			for arg in dumpArgs:
+				owner, tableName, columns = self.__parseDumpArg__(arg)
+				resolved = self.__resolveTable__(owner, tableName)
+				for aTable in resolved:
+					tasks.append((aTable['owner'], aTable['table_name'], columns))
 		# Second pass: dump each table with a progress bar
 		colNb = len(tasks)
 		if colNb > 0:
@@ -334,14 +407,7 @@ class Search (OracleDatabase):
 			else:
 				cappedNote = " (capped at {0}, use --max-rows 0 for all)".format(maxRows) if capped else ""
 				outputString += "\n[+] {0}.{1} ({2} rows){3}\n".format(tableOwner, tableTableName, len(rows), cappedNote)
-				resultsToTable = [columnNames]
-				for row in rows:
-					resultsToTable.append(list(row))
-				table = Texttable(max_width=getScreenSize()[1])
-				table.set_deco(Texttable.HEADER)
-				table.add_rows(resultsToTable)
-				outputString += table.draw()
-				outputString += '\n'
+				outputString += self.__renderDumpRows__(columnNames, rows)
 		if colNb > 0:
 			pbar.finish()
 		if dumpFile is not None:
@@ -665,7 +731,7 @@ def runSearchModule(args):
 	Run the Search module
 	'''
 	status = True
-	if checkOptionsGivenByTheUser(args,["test-module","column-names","pwd-column-names","desc-tables","without-example","sql-shell",'basic-info','dump']) == False : return EXIT_MISS_ARGUMENT
+	if checkOptionsGivenByTheUser(args,["test-module","column-names","pwd-column-names","desc-tables","without-example","sql-shell",'basic-info','dump','dump-all']) == False : return EXIT_MISS_ARGUMENT
 	search = Search(args)
 	status = search.connection(stopIfError=True)
 	if args['test-module'] == True :
@@ -713,6 +779,20 @@ def runSearchModule(args):
 			args['print'].printRaw(output)
 		else:
 			args['print'].badNews("no data found")
+	if args['dump-all'] == True:
+		if args['dump-file'] is None:
+			args['print'].badNews("--dump-all requires --dump-file (a whole-database dump to the terminal is unreadable)")
+		else:
+			baseName = os.path.splitext(args['dump-file'])[0]
+			scope = "including system schemas" if args['include-system'] == True else "excluding system schemas"
+			args['print'].title("Dumping ALL accessible tables ({0}) to '{1}.xlsx'".format(scope, baseName))
+			res = search.dumpAllTables(dumpFile=args['dump-file'], maxRows=args['max-rows'], includeSystem=args['include-system'])
+			if isinstance(res, Exception):
+				args['print'].badNews("Impossible to dump all tables: {0}".format(res))
+			elif res == []:
+				args['print'].badNews("No accessible table found to dump")
+			else:
+				args['print'].goodNews("Data written to '{0}.xlsx'".format(baseName))
 	if args['sql-shell'] == True:
 		args['print'].title("Starting an interactive SQL shell")
 		search.startInteractiveSQLShell()

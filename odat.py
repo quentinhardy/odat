@@ -707,7 +707,9 @@ def main():
 	PPsearch.add_argument('--without-example',dest='without-example',action='store_true',help="don't get an example value when column matches (for --column-names and --pwd-column-names)")
 	PPsearch.add_argument('--dump',dest='dump',nargs='+',default=None,metavar='target',help="dump table data. Accepts TABLE, OWNER.TABLE, TABLE:COL1,COL2 or OWNER.TABLE:COL1,COL2. The table and/or owner may use SQL LIKE wildcards ('%%'), e.g. 'HR.%%LOG%%', '%%.EMPLOYEES' or '%%' (every accessible table)")
 	PPsearch.add_argument('--dump-file',dest='dump-file',default=None,metavar='filename',help='write output to filename.xlsx (extension is added automatically). Each table is a separate sheet. Compatible with --dump and --desc-tables only')
-	PPsearch.add_argument('--max-rows',dest='max-rows',type=int,default=100,metavar='N',help='max rows dumped per table by --dump (default: 100). Use 0 for no limit (all rows)')
+	PPsearch.add_argument('--max-rows',dest='max-rows',type=int,default=100,metavar='N',help='max rows dumped per table by --dump/--dump-all (default: 100). Use 0 for no limit (all rows)')
+	PPsearch.add_argument('--dump-all',dest='dump-all',action='store_true',help='dump every table the current user can read (requires --dump-file). Excludes Oracle system schemas unless --include-system is given')
+	PPsearch.add_argument('--include-system',dest='include-system',action='store_true',help='with --dump-all: also dump Oracle system/dictionary schemas (SYS, SYSTEM, XDB, ...)')
 	PPsearch.add_argument('--sql-shell', dest='sql-shell', action='store_true',help="start a minimal interactive SQL shell")
 	PPsearch.add_argument('--test-module',dest='test-module',action='store_true',help='test the module before use it')
 	#1.22- Parent parser: unwrapper

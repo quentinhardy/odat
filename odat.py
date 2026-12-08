@@ -710,6 +710,7 @@ def main():
 	PPsearch.add_argument('--max-rows',dest='max-rows',type=int,default=100,metavar='N',help='max rows dumped per table by --dump/--dump-all (default: 100). Use 0 for no limit (all rows)')
 	PPsearch.add_argument('--dump-all',dest='dump-all',action='store_true',help='dump every table the current user can read (requires --dump-file). Excludes Oracle system schemas unless --include-system is given')
 	PPsearch.add_argument('--include-system',dest='include-system',action='store_true',help='with --dump-all: also dump Oracle system/dictionary schemas (SYS, SYSTEM, XDB, ...)')
+	PPsearch.add_argument('--no-views',dest='no-views',action='store_true',help='with --dump/--dump-all: dump base tables only (by default views are included too)')
 	PPsearch.add_argument('--sql-shell', dest='sql-shell', action='store_true',help="start a minimal interactive SQL shell")
 	PPsearch.add_argument('--test-module',dest='test-module',action='store_true',help='test the module before use it')
 	#1.22- Parent parser: unwrapper

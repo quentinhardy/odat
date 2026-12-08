@@ -200,11 +200,12 @@ class Search (OracleDatabase):
 			tableName = tablePart
 		return owner, tableName, columns
 
-	def __resolveTable__(self, owner, tableName):
+	def __resolveTable__(self, owner, tableName, noViews=False):
 		'''
 		Resolve a name to a list of (owner, table_name) dicts via all_tables UNION all_views, so a
 		target can be a base table OR a view (views are queryable exactly like tables). Materialized
-		views are already reached via their all_tables container table.
+		views are already reached via their all_tables container table. noViews=True restricts to
+		base tables only (--no-views).
 		owner/tableName may contain SQL LIKE wildcards: '%' (any string) and '_' (any single char).
 		A token containing '%' is matched with LIKE, so 'HR.%LOG%' (schema HR, objects whose name
 		contains LOG), '%.EMPLOYEES' (EMPLOYEES in every schema) or '%' (every accessible object) work.
@@ -221,8 +222,9 @@ class Search (OracleDatabase):
 				conds.insert(0, __predicate__('owner', owner))
 			return ' AND '.join(conds)
 		# UNION column names come from the first SELECT, so all_views.view_name lands in the table_name slot.
-		query = ("SELECT owner, table_name FROM all_tables WHERE {0} "
-			"UNION SELECT owner, view_name FROM all_views WHERE {1}").format(__where__('table_name'), __where__('view_name'))
+		query = "SELECT owner, table_name FROM all_tables WHERE {0}".format(__where__('table_name'))
+		if noViews != True:
+			query += " UNION SELECT owner, view_name FROM all_views WHERE {0}".format(__where__('view_name'))
 		results = self.__execQuery__(query=query, ld=['owner', 'table_name'])
 		if isinstance(results, Exception):
 			logging.warning("Impossible to resolve table/view '{0}': {1}".format(tableName, results))
@@ -299,24 +301,27 @@ class Search (OracleDatabase):
 		cursor.close()
 		return columnNames, rows
 
-	def __getAllAccessibleTables__(self, includeSystem=False):
+	def __getAllAccessibleTables__(self, includeSystem=False, noViews=False):
 		'''
 		Return [{'owner':.., 'table_name':..}, ...] for every table AND view the current user can read
 		(all_tables UNION all_views; materialized views are already covered via their all_tables container).
+		noViews=True restricts to base tables only (--no-views).
 		includeSystem=False (default) excludes Oracle-maintained/system schemas: on 12c+ via the
 		authoritative all_users.oracle_maintained='N'; on older versions that lack that column (e.g. 11.1)
 		it falls back to the static SYSTEM_SCHEMAS_EXCLUDE list plus APEX_%/FLOWS_% patterns.
 		Returns an Exception on error. (UNION already de-duplicates, so no DISTINCT needed.)
 		'''
 		if includeSystem == True:
-			q = ("SELECT owner, table_name FROM all_tables "
-				"UNION SELECT owner, view_name FROM all_views")
+			q = "SELECT owner, table_name FROM all_tables"
+			if noViews != True:
+				q += " UNION SELECT owner, view_name FROM all_views"
 			return self.__execQuery__(query=q, ld=['owner','table_name'])
 		# 12c+: oracle_maintained is authoritative
 		q12 = ("SELECT t.owner, t.table_name FROM all_tables t, all_users u "
-			"WHERE t.owner = u.username AND u.oracle_maintained = 'N' "
-			"UNION SELECT v.owner, v.view_name FROM all_views v, all_users u "
-			"WHERE v.owner = u.username AND u.oracle_maintained = 'N'")
+			"WHERE t.owner = u.username AND u.oracle_maintained = 'N'")
+		if noViews != True:
+			q12 += (" UNION SELECT v.owner, v.view_name FROM all_views v, all_users u "
+				"WHERE v.owner = u.username AND u.oracle_maintained = 'N'")
 		res = self.__execQuery__(query=q12, ld=['owner','table_name'])
 		if not isinstance(res, Exception):
 			return res
@@ -324,8 +329,9 @@ class Search (OracleDatabase):
 		excl = ','.join("'{0}'".format(s) for s in self.SYSTEM_SCHEMAS_EXCLUDE)
 		notSys = ("owner NOT IN ({0}) AND owner NOT LIKE 'APEX\\_%' ESCAPE '\\' "
 			"AND owner NOT LIKE 'FLOWS\\_%' ESCAPE '\\'").format(excl)
-		qOld = ("SELECT owner, table_name FROM all_tables WHERE {0} "
-			"UNION SELECT owner, view_name FROM all_views WHERE {0}").format(notSys)
+		qOld = "SELECT owner, table_name FROM all_tables WHERE {0}".format(notSys)
+		if noViews != True:
+			qOld += " UNION SELECT owner, view_name FROM all_views WHERE {0}".format(notSys)
 		return self.__execQuery__(query=qOld, ld=['owner','table_name'])
 
 	def __renderDumpRows__(self, columnNames, rows):
@@ -351,13 +357,13 @@ class Search (OracleDatabase):
 				out += " | ".join(("" if c is None else str(c)) for c in row) + "\n"
 			return out + '\n'
 
-	def dumpAllTables(self, dumpFile, maxRows=100, includeSystem=False):
+	def dumpAllTables(self, dumpFile, maxRows=100, includeSystem=False, noViews=False):
 		'''
 		Dump every table the current user can read into <dumpFile>.xlsx (one sheet per table).
 		Excludes Oracle system/maintained schemas unless includeSystem=True. Reuses dumpTables.
 		Returns dumpTables' output, [] if no accessible table, or an Exception on listing error.
 		'''
-		allTables = self.__getAllAccessibleTables__(includeSystem=includeSystem)
+		allTables = self.__getAllAccessibleTables__(includeSystem=includeSystem, noViews=noViews)
 		if isinstance(allTables, Exception):
 			logging.warning("Impossible to list accessible tables: {0}".format(allTables))
 			return allTables
@@ -367,7 +373,7 @@ class Search (OracleDatabase):
 		tasks = [(t['owner'], t['table_name'], None) for t in allTables]
 		return self.dumpTables(dumpArgs=None, dumpFile=dumpFile, maxRows=maxRows, preResolvedTasks=tasks)
 
-	def dumpTables(self, dumpArgs, dumpFile=None, maxRows=100, preResolvedTasks=None):
+	def dumpTables(self, dumpArgs, dumpFile=None, maxRows=100, preResolvedTasks=None, noViews=False):
 		'''
 		Dump data from one or more tables.
 		- dumpArgs: list of strings from the command line, e.g. ['HR.EMPLOYEES', 'USERS:PWD,LOGIN']
@@ -399,7 +405,7 @@ class Search (OracleDatabase):
 		else:
 			for arg in dumpArgs:
 				owner, tableName, columns = self.__parseDumpArg__(arg)
-				resolved = self.__resolveTable__(owner, tableName)
+				resolved = self.__resolveTable__(owner, tableName, noViews=noViews)
 				for aTable in resolved:
 					tasks.append((aTable['owner'], aTable['table_name'], columns))
 		# Second pass: dump each table with a progress bar
@@ -809,7 +815,7 @@ def runSearchModule(args):
 			args['print'].title("Dumping tables to '{0}.xlsx'".format(baseName))
 		else:
 			args['print'].title("Dumping tables: {0}".format(', '.join(args['dump'])))
-		output = search.dumpTables(dumpArgs=args['dump'], dumpFile=args['dump-file'], maxRows=args['max-rows'])
+		output = search.dumpTables(dumpArgs=args['dump'], dumpFile=args['dump-file'], maxRows=args['max-rows'], noViews=args['no-views'])
 		if args['dump-file'] is not None:
 			baseName = os.path.splitext(args['dump-file'])[0]
 			args['print'].goodNews("Data written to '{0}.xlsx'".format(baseName))
@@ -824,7 +830,7 @@ def runSearchModule(args):
 			baseName = os.path.splitext(args['dump-file'])[0]
 			scope = "including system schemas" if args['include-system'] == True else "excluding system schemas"
 			args['print'].title("Dumping ALL accessible tables ({0}) to '{1}.xlsx'".format(scope, baseName))
-			res = search.dumpAllTables(dumpFile=args['dump-file'], maxRows=args['max-rows'], includeSystem=args['include-system'])
+			res = search.dumpAllTables(dumpFile=args['dump-file'], maxRows=args['max-rows'], includeSystem=args['include-system'], noViews=args['no-views'])
 			if isinstance(res, Exception):
 				args['print'].badNews("Impossible to dump all tables: {0}".format(res))
 			elif res == []:

@@ -80,98 +80,52 @@ class UtlFile (DirectoryManagement):
 			return status
 		return True
 
-	def getFile2 (self, remotePath, remoteNameFile):
-		'''
-		Create the localFile file containing data stored on the remoteNameFile (stored in the remotePath)
-		'''
-		logging.info("Read the {0} remote file stored in {1}".format(remoteNameFile,remotePath))
-		data = ""
-		self.__setDirectoryName__()
-		status = self.__createOrRemplaceDirectory__(remotePath)
-		if isinstance(status,Exception): return status
-		#Get data of the remote file
-		UTL_FILE_GET_FILE = "DECLARE l_fileID UTL_FILE.FILE_TYPE; l_buffer VARCHAR2(32000); hexdata VARCHAR2(32000); BEGIN l_fileID := UTL_FILE.FOPEN ('{0}', '{1}', 'r', 32000); LOOP UTL_FILE.GET_LINE(l_fileID, l_buffer, 32000); select RAWTOHEX(l_buffer) into hexdata from dual; dbms_output.put_line(hexdata); END LOOP; EXCEPTION WHEN NO_DATA_FOUND THEN UTL_FILE.fclose(l_fileID); NULL; END;"
-		cursor = self.args['dbcon'].cursor()
-		try : 		
-			cursor.callproc("dbms_output.enable")
-			try:
-				cursor.execute(UTL_FILE_GET_FILE.format(self.directoryName, remoteNameFile))
-			except Exception as e:
-				logging.info("Impossible to execute the query `{0}`: {1}".format(UTL_FILE_GET_FILE, self.cleanError(e)))
-				self.__dropDirectory__()
-				return ErrorSQLRequest(e)
-			else :
-				statusVar = cursor.var(oracledb.NUMBER)
-				lineVar = cursor.var(oracledb.STRING)
-				while True:
-					cursor.callproc("dbms_output.get_line", (lineVar, statusVar))
-					if statusVar.getvalue() != 0:
-						break
-					line = lineVar.getvalue()
-					if line == None : 
-						line = ''
-					data += line.decode('hex')+'\n'
-				cursor.close()
-		except Exception as e: 
-			self.__dropDirectory__()
-			return ErrorSQLRequest(e)
-		self.__dropDirectory__()
-		return data
-
 	def getFile (self, remotePath, remoteNameFile):
 		'''
-		return data stored in the remoteNameFile file of the remotePath path
-		Return False if file not exist
+		Return the bytes of the remoteNameFile file stored in remotePath, read binary-safe via
+		UTL_FILE.GET_RAW into a temporary BLOB (no DBMS_OUTPUT, no GET_LINE 32767-per-line limit),
+		so files with long lines or binary content are read correctly (fixes BUG-05 / ORA-29284).
+		Return False if the file does not exist, b'' if empty, or an Exception on error.
 		'''
-		logging.info("Read the {0} remote file stored in {1}".format(remoteNameFile,remotePath))
-		data, currentByte = b"", 0
+		logging.info("Read the {0} remote file stored in {1}".format(remoteNameFile, remotePath))
+		if self.getFileExist(remotePath, remoteNameFile) != True:
+			return False
+		length = self.getLength(remotePath, remoteNameFile)
+		if isinstance(length, Exception):
+			return length
+		if not isinstance(length, int) or length <= 0:
+			return b""
 		self.__setDirectoryName__()
 		status = self.__createOrRemplaceDirectory__(remotePath)
-		if isinstance(status,Exception): return status
-		#Get data of the remote file
-		#UTL_FILE_GET_FILE = "DECLARE l_fileID UTL_FILE.FILE_TYPE; l_buffer VARCHAR2(32000); hexdata VARCHAR2(32000); l_exists BOOLEAN; l_file_length NUMBER; l_blocksize NUMBER; BEGIN UTL_FILE.fgetattr('{0}', '{1}', l_exists, l_file_length, l_blocksize); l_fileID := UTL_FILE.FOPEN ('{0}', '{1}', 'r', 1000); UTL_FILE.FSEEK(l_fileID,0,{2}); LOOP UTL_FILE.GET_LINE(l_fileID, l_buffer, 32000); select RAWTOHEX(l_buffer,{2}) into hexdata from dual; dbms_output.put_line(hexdata); END LOOP; EXCEPTION WHEN NO_DATA_FOUND THEN UTL_FILE.fclose(l_fileID); NULL; END;"
-		#UTL_FILE_GET_FILE = "DECLARE l_fileID UTL_FILE.FILE_TYPE; l_buffer VARCHAR2(5000); hexdata VARCHAR2(10000); BEGIN l_fileID := UTL_FILE.FOPEN ('{0}', '{1}', 'r', 5000); UTL_FILE.FSEEK(l_fileID,{2},0); UTL_FILE.GET_LINE(l_fileID, l_buffer, 5000); select RAWTOHEX(l_buffer) into hexdata from dual; dbms_output.put_line(hexdata); UTL_FILE.fclose(l_fileID); END;"				
-		UTL_FILE_GET_FILE = "DECLARE l_fileID UTL_FILE.FILE_TYPE; l_buffer RAW(500); hexdata VARCHAR2(1000); BEGIN l_fileID := UTL_FILE.FOPEN ('{0}', '{1}', 'r', 32767); UTL_FILE.FSEEK(l_fileID,{2},0); UTL_FILE.GET_RAW(l_fileID, l_buffer, 500); select RAWTOHEX(l_buffer) into hexdata from dual; dbms_output.put_line(hexdata); UTL_FILE.fclose(l_fileID); END;"	
-		if self.getFileExist (remotePath, remoteNameFile) == True :	
-			length = self.getLength (remotePath, remoteNameFile)
-			if length <= 0:	
-				pass
-			else :
-				cursor = self.args['dbcon'].cursor()
-				cursor.callproc("dbms_output.enable")
-				nbNewLine=0
-				logging.debug("Reading the entire file ({0} bytes)...".format(length))
-				while currentByte+nbNewLine < length:
-					logging.debug("Reading 500 next bytes (max) from {0}...".format(currentByte+nbNewLine))
-					try:
-						request = UTL_FILE_GET_FILE.format(self.directoryName, remoteNameFile, currentByte+nbNewLine)
-						if self.args['show_sql_requests'] == True:
-							logging.debug("Executing: {0}".format(request))
-						cursor.execute(request)
-					except Exception as e:
-						logging.info("Impossible to execute the query `{0}`: {1}".format(UTL_FILE_GET_FILE, self.cleanError(e)))
-						self.__dropDirectory__()
-						return ErrorSQLRequest(e)
-					else :
-						statusVar = cursor.var(oracledb.NUMBER)
-						lineVar = cursor.var(oracledb.STRING)
-						while True:
-							cursor.callproc("dbms_output.get_line", (lineVar, statusVar))
-							if statusVar.getvalue() != 0: break
-							line = lineVar.getvalue()
-							lineBytes = bytes.fromhex(line)
-							nbNewLine += lineBytes.count(b'\n')
-							data += lineBytes
-							currentByte += len(lineBytes)
-							logging.info(lineBytes)
-						currentByte += 0
-				cursor.close()
-		else : data = False
+		if isinstance(status, Exception): return status
+		# Read the whole file as RAW chunks into a temp BLOB. GET_RAW is binary-safe and has no line
+		# length limit, and DBMS_LOB.WRITEAPPEND avoids DBMS_OUTPUT (the old GET_LINE/dbms_output path
+		# failed with ORA-29284 on long lines and was lossy on binary files).
+		UTL_FILE_GET_RAW = ("DECLARE fi UTL_FILE.FILE_TYPE; raw_buf RAW(32767); "
+			"BEGIN fi := UTL_FILE.FOPEN(:dir, :fname, 'rb', 32767); "
+			"LOOP BEGIN UTL_FILE.GET_RAW(fi, raw_buf, 32767); "
+			"DBMS_LOB.WRITEAPPEND(:blob, UTL_RAW.LENGTH(raw_buf), raw_buf); "
+			"EXCEPTION WHEN NO_DATA_FOUND THEN EXIT; END; END LOOP; "
+			"UTL_FILE.FCLOSE(fi); "
+			"EXCEPTION WHEN OTHERS THEN IF UTL_FILE.IS_OPEN(fi) THEN UTL_FILE.FCLOSE(fi); END IF; RAISE; END;")
+		data = b""
+		cursor = self.args['dbcon'].cursor()
+		try:
+			templob = self.args['dbcon'].createlob(oracledb.DB_TYPE_BLOB)
+			if self.args['show_sql_requests'] == True:
+				logging.debug("Executing: {0}".format(UTL_FILE_GET_RAW))
+			cursor.execute(UTL_FILE_GET_RAW, {'dir': self.directoryName, 'fname': remoteNameFile, 'blob': templob})
+			read = templob.read()
+			data = read if read else b""
+		except Exception as e:
+			logging.info("Impossible to read the file with UTL_FILE.GET_RAW: {0}".format(self.cleanError(e)))
+			cursor.close()
+			self.__dropDirectory__()
+			return ErrorSQLRequest(e)
+		cursor.close()
 		self.__dropDirectory__()
 		return data
-
-	
-
+		
 	def getLength (self, remotePath, remoteNameFile):
 		'''
 		Get the file length. Return 0 if empty or

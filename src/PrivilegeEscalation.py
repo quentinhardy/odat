@@ -750,9 +750,11 @@ def runPrivilegeEscalationModule(args):
 		if isinstance(status,Exception):
 			args['print'].badNews("Impossible to grant DBA role to current user: {0}".format(status))
 		elif status==None:
-			args['print'].unknownNews("The current user has already DBA role")	
-		elif status==True: 
+			args['print'].unknownNews("The current user has already DBA role")
+		elif status==True:
 			args['print'].goodNews("The DBA role has been granted to this current user")
+		else:
+			args['print'].badNews("The DBA role has NOT been granted to this current user")
 	if args['dba-with-analyze-any'] == True:
 		args['print'].title("Grant DBA role to current user with ANALYZE ANY method")
 		status = privilegeEscalation.giveDbaRoleWithAnalyzeAnyMethod()

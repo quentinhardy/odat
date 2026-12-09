@@ -257,6 +257,7 @@ Changelog
     * __--dump-file__ now writes streamed __XLSX only__ (one sheet per table), LOB/binary-aware cells capped to Excel's 32 767-char limit
     * `--desc-tables` can target specific tables, row counts printed per table `pwd-column-names`, and PL/SQL block + semicolon support in `sql-shell`.
   * __Credential theft__: new __--get-passwords-ddl__ to extract hashed user passwords via `DBMS_METADATA.GET_DDL` when the current user is DBA but not SYSDBA.
+  * __New CVE exploit (privilege escalation)__: __cve --cve-2010-0867__ escalates a `CREATE SESSION`-only user to __DBA__ on Oracle 11g (before the April 2010 CPU) by running PL/SQL as SYS through `DBMS_JAVA.SET_OUTPUT_TO_JAVA` (triggered via `DBMS_CDC_ISUBSCRIBE`); `cve --test-module` detects it without granting any privilege.
   * __Binary-safe file reading__: `utlfile --getFile` and `dbmslob --getFile` fixed for long-line/binary files (read into a temp BLOB via `UTL_FILE.GET_RAW` / `DBMS_LOB.LOADFROMFILE` and read back in Python).
   * __Guessing improvements__: SID and Service Name guessing now based on Oracle error codes (Oracle 23-compatible), ALIASes tested as SIDs (split on `_`).
   * __Output & robustness__: 

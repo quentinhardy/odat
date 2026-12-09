@@ -10,7 +10,9 @@ else
 	exit 0
 fi
 mkdir -p ./build/linux/
-$PYINSTALLER --clean --onedir --noconfirm --distpath="./build/linux/" --workpath="./build/" --name="odat-$VERSION" --paths=src odat.py --strip
+#matplotlib is pulled in transitively by scapy but never used by ODAT; excluding it
+#avoids PyInstaller's matplotlib hook crashing on a NumPy 2.x / matplotlib-1.x mismatch
+$PYINSTALLER --clean --onedir --noconfirm --distpath="./build/linux/" --workpath="./build/" --name="odat-$VERSION" --paths=src --exclude-module matplotlib odat.py --strip
 #Add a librarie manually
 cp "$ORACLE_HOME"/lib/lib* ./build/linux/odat-$VERSION/
 cp /lib64/libaio.so.1 ./build/linux/odat-$VERSION/libaio.so.1

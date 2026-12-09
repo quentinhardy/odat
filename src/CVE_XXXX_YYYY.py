@@ -256,7 +256,7 @@ def runCVEXXXYYYModule(args):
 	'''
 	Run the CVE_XXXX_YYYY module
 	'''
-	if checkOptionsGivenByTheUser(args,["test-module","set-pwd-2014-4237","cve-2018-3004"],checkAccount=False) == False : return EXIT_MISS_ARGUMENT
+	if checkOptionsGivenByTheUser(args,["test-module","set-pwd-2014-4237","cve-2018-3004","cve-2010-0867"],checkAccount=False) == False : return EXIT_MISS_ARGUMENT
 	cve = CVE_XXXX_YYYY(args)
 	status = cve.connection(stopIfError=True)
 	if args['test-module'] == True :
@@ -284,6 +284,15 @@ def runCVEXXXYYYModule(args):
 			cve.args['print'].badNews("The file {0} has NOT been created on the target".format(args['cve-2018-3004'][0]))
 		elif status == None:
 			cve.args['print'].goodNews("Impossible to know if this database is vulnerable to this CVE-2018-3004")
+	if args['cve-2010-0867'] == True :
+		args['print'].title("Grant the DBA role to the current user ({0}) using CVE-2010-0867".format(args['user']))
+		status = cve.exploit_CVE_2010_0867()
+		if status == True:
+			cve.args['print'].goodNews("The DBA role has been granted to {0} by exploiting CVE-2010-0867. Reconnect or 'SET ROLE DBA' to use it.".format(args['user']))
+		elif status == False:
+			cve.args['print'].badNews("The DBA role has NOT been granted to {0} (not vulnerable or error)".format(args['user']))
+		elif status == None:
+			cve.args['print'].unknownNews("{0} has the DBA role already".format(args['user']))
 		
 		
 		

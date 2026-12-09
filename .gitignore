@@ -9,3 +9,24 @@ Session.vim
 *~
 *.rpm
 *.pyc
+
+### Python ###
+__pycache__/
+*.py[cod]
+.venv/
+.venv*/
+venv/
+env/
+
+### PyInstaller build artifacts ###
+*.spec
+/build/
+/dist/
+
+### ODAT runtime artifacts ###
+*.odat.save
+*.odat.challenge
+
+### IDE ###
+.idea/
+.vscode/

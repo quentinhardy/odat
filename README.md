@@ -3,20 +3,22 @@
 | __quentin.hardy@protonmail.com__ |
 | __quentin.hardy@bt.com__         |
 
-
 ODAT 
 ====
+
+Current Version : __6.0.0 (09/12/2026)__
 
 __ODAT__ (Oracle Database Attacking Tool) is an open source __penetration testing__ tool that tests the security of __Oracle Databases remotely__.
 
 Usage examples of ODAT:
-* You have an Oracle database listening remotely and want to find valid __SIDs__ and __credentials__ in order to connect to the database
+* You have an Oracle database listening remotely and want to find valid __SIDs__, instance names and __credentials__ in order to connect to the database
 * You have a valid Oracle account on a database and want to __escalate your privileges__ to become DBA or SYSDBA
-* You have a Oracle account and you want to __execute system commands__ (e.g. __reverse shell__) in order to move forward on the operating system hosting the database
+* You have an Oracle account and you want to __execute system commands__ (e.g. __reverse shell__) in order to move forward on the operating system hosting the database
 
-Tested on Oracle Database __10g__,  __11g__,  __12c__, __18c__ and __19c__.
+Tested on Oracle Database __10g__,  __11g__,  __12c__, __18c__, __19c__, __21c__ and __23ai__.
 
 Notice it is __recommended__ to use the __development__ version  (*git clone*), *master-python3* branch (python 3 version). __ODAT linux standalone__ version (not up to date) at [https://github.com/quentinhardy/odat/releases/](https://github.com/quentinhardy/odat/releases/). 
+
 Features
 ====
 
@@ -26,9 +28,13 @@ Thanks to ODAT, you can:
   * a dictionary attack
   * a brute force attack
   * ALIAS of the listener
+* search __valid Service Name__ on a remote Oracle Database listener via:
+  * a dictionary attack
+  * a brute force attack
+  * ALIAS of the listener
 * search Oracle __accounts__ using:
   * a dictionary attack
-  * each Oracle user like the password (need an account before to use this attack)
+  * each Oracle user like the password (an account is required before using this attack)
 * __execute system commands__ on the database server using:
   * DBMS_SCHEDULER
   * JAVA
@@ -40,37 +46,57 @@ Thanks to ODAT, you can:
   * external tables
   * CTXSYS
   * DBMS_LOB
+  * JAVA
+  * DBMS_SCHEDULER
 * __upload files__ on the database server using:
   * UTL_FILE
   * DBMS_XSLPROCESSOR
   * DBMS_ADVISOR
+  * JAVA
+  * DBMS_SCHEDULER
 * __delete files__ using:
   * UTL_FILE
+  * JAVA
+* __explore the remote filesystem__ (no OS command) using JAVA:
+  * list a directory, list filesystem roots/drives
+  * show path metadata (type, size, dates, permissions)
+  * create a directory
+  * search files/directories by name
+  * search a pattern inside file contents
+  * show OS/user/Java properties of the server
 * __gain privileged access__ using these following system privileges combinations (see help for *privesc* module commands):
   * CREATE ANY PROCEDURE
   * CREATE PROCEDURE and EXECUTE ANY PROCEDURE
-  * CREATE ANY TRIGER (and CREATE PROCEDURE)
+  * CREATE ANY TRIGGER (and CREATE PROCEDURE)
   * ANALYZE ANY (and CREATE PROCEDURE)
   * CREATE ANY INDEX (and CREATE PROCEDURE)
-* __send/reveive HTTP requests__ from the database server using:
+* __send/receive HTTP requests__ from the database server using:
   * UTL_HTTP
   * HttpUriType
 * __scan ports__ of the local server or a remote server using:
   * UTL_HTTP
   * HttpUriType
   * UTL_TCP
-* __capture a SMB authentication__ through:
-  * an index in order trigger a SMB connection
+* __capture an SMB authentication__ through:
+  * an index to trigger an SMB connection
 * exploit some CVE: 
   * the [__CVE-2012-3137__](http://cvedetails.com/cve/2012-3137)
       * pickup the session key and salt for arbitrary users
       * attack by dictionary on sessions
-  * the [__CVE-2012-????__](https://twitter.com/gokhanatil/status/595853921479991297): A user authenticated can modify all tables who can select even if he can't modify them normally (no ALTER privilege). 
+  * the [__CVE-2012-????__](https://twitter.com/gokhanatil/status/595853921479991297): An authenticated user can modify any table they can select from, even without the normal ALTER privilege. 
   * the [__CVE-2012-1675__](http://seclists.org/fulldisclosure/2012/Apr/204) (aka TNS poisoning attack)
 * __search in column names__ thanks to the *search* module:
   * search a pattern (ex: password) in column names
+* __dump/extract table data__ thanks to the *search* module:
+  * dump one or several tables/views (with SQL LIKE wildcards)
+  * dump all accessible tables/views at once (system schemas excluded by default)
+  * save the result into an XLSX file (one sheet per table)
+* __steal password hashes__ of the database users using:
+  * DBMS_METADATA.GET_DDL (DBA but not SYSDBA)
+  * the CVE-2012-3137 session key and salt (see below)
 * __unwrap__ PL/SQL source code (10g/11g and 12c)
 * get __system privileges__ and __roles granted__. It is possible to get privileges and roles of roles granted also
+* get __basic technical information__ about the database/instance thanks to the *search* module (`--basic-info`): version, Service Name, SID, databases, Oracle Database Vault status, Java status, hostname, IP address, password policy, current privileges and roles, installed patches, etc.
 * execute arbitrary SELECT requests (aka minimal sql shell)
 
 This list is not exhaustive.
@@ -85,17 +111,17 @@ Supported Platforms and dependencies
 
 ODAT is compatible with __Linux__ only.
 
-__Standalone version__ exists in order to don't have need to install dependencies (see [https://github.com/quentinhardy/odat/releases/](https://github.com/quentinhardy/odat/releases/)).
+__Standalone version__ exists so you don't need to install dependencies (see [https://github.com/quentinhardy/odat/releases/](https://github.com/quentinhardy/odat/releases/)).
 The ODAT standalone has been generated thanks to *pyinstaller*.
 
 If you want to have the __development version__ installed on your computer, these following tools and dependencies are needed:
-* Langage: Python 3 (tested with Python 3.10 and 3.14)
-* Oracle dependancies: 
+* Language: Python 3 (tested with Python 3.10 and 3.14)
+* Oracle dependencies: 
   * Instant Oracle basic
   * Instant Oracle sdk
 * Python libraries, see `requirements.txt`: 
 
-Installation (for development version) - Recommened
+Installation (for development version) - Recommended
 ====
 
 This section explains how to install the Oracle Instant Client, _python-oracledb_ and the other Python libraries that the development version of ODAT needs on Ubuntu. The packages are installed directly into your chosen Python interpreter, not into a virtual environment.
@@ -181,9 +207,7 @@ sudo apt-get install python3-scapy
 sudo pip3 install oracledb pycryptodome passlib python-libnmap openpyxl colorlog termcolor
 sudo pip3 install argcomplete && sudo activate-global-python-argcomplete
 ```
-`scapy`, `colorlog`, `termcolor` and `argcomplete` are optional (ODAT runs without them and the
-related features degrade gracefully); `oracledb`, `pycryptodome`, `passlib`, `python-libnmap` and
-`openpyxl` are required.
+`scapy`, `colorlog`, `termcolor` and `argcomplete` are optional (ODAT runs without them and the related features degrade gracefully); `oracledb`, `pycryptodome`, `passlib`, `python-libnmap` and `openpyxl` are required.
 
 * Download and install the __development__ version of pyinstaller (http://www.pyinstaller.org/) for python 3.
 ```bash
@@ -200,7 +224,7 @@ pip3 install pyinstaller
 ./odat.py -h
 ```
 
-> __Good job if you have not errors:)__
+> __Good job if you have no errors:)__
 
 Docs and examples
 ====
@@ -209,19 +233,51 @@ Docs and examples are on the [__WIKI__](https://github.com/quentinhardy/odat/wik
 
 Changelog
 ====
+* Version __6.0.0__ (__09/10/2026__):
+  * all source modules moved into `src/`, with a thin `odat.py` launcher kept in the root.
+  * __Python 3 / modern stack__: 
+      * runs on __python-oracledb__ (thick mode by default) instead of the unmaintained _cx_Oracle_
+      * __pycryptodome__ instead of _pycrypto_
+      * _Tnspoison_ rewritten with a threaded TCP proxy (the removed _asyncore_), so it works on Python 3.12+. 
+      * Invalid escape sequences fixed with raw strings 
+      * __Oracle 21c & 23ai__ recognized in version checks
+      * Added __requirements.txt__ and switched the shebang to `#!/usr/bin/env python3` so an activated virtualenv is respected.
+  * __Java module. A full set of OS command free file operations__ via `java.io` (work on Linux & Windows, tested 11.1→21c): 
+    * __--ls__, __--cat__, __--download__ / __--upload__, 
+    * __--rm__, __--mkdir__, __--stat__
+    * __--find__ (recursive name search), __--grep__ (recursive content search, bounded, cancellable with Ctrl-C), 
+    * __--drives__, __--info__, __--allow-fileio__ auto-grants the needed `FilePermission` on the target path for low-privilege users. 
+    * `java --exec` output capture fixed on Windows, and its output limit raised from 4 000 to 32 767 bytes (CLOB instead of VARCHAR2).
+  * __DbmsScheduler file transfer__: new commands __--get-file__ and __--put-file__ to download/upload a file as a binary-safe BLOB over the connection (no OS command)
+  * __Search module, dump/show table data__: 
+    * `--dump` now supports __SQL LIKE wildcards__ and resolves __views__ too
+    * new __--dump-all__ (dump every accessible table, system schemas excluded by default, __--include-system__ to add them back, __--no-views__ to skip views)
+    * __--max-rows__ cap (default 100) enforced DB-side with `ROWNUM` + `fetchmany` streaming
+    * __--dump-file__ now writes streamed __XLSX only__ (one sheet per table), LOB/binary-aware cells capped to Excel's 32 767-char limit
+    * `--desc-tables` can target specific tables, row counts printed per table `pwd-column-names`, and PL/SQL block + semicolon support in `sql-shell`.
+  * __Credential theft__: new __--get-passwords-ddl__ to extract hashed user passwords via `DBMS_METADATA.GET_DDL` when the current user is DBA but not SYSDBA.
+  * __Binary-safe file reading__: `utlfile --getFile` and `dbmslob --getFile` fixed for long-line/binary files (read into a temp BLOB via `UTL_FILE.GET_RAW` / `DBMS_LOB.LOADFROMFILE` and read back in Python).
+  * __Guessing improvements__: SID and Service Name guessing now based on Oracle error codes (Oracle 23-compatible), ALIASes tested as SIDs (split on `_`).
+  * __Output & robustness__: 
+    * new __--output-file__ to save ODAT output and logs to a file (no colors)
+    * `getScreenSize()` no longer crashes when stdout is not a terminal
+    * fixed a crash on `datetime` (and other non-string) cells
+    * port-scan table width fix in `utlhttp`/`httpuritype`
+    * `oradbg` reports "unsupported on this version" instead of a bare error on `ORA-02065`
+    * `passwordguesser` fails cleanly on an unreadable credential file and no longer crashes on the "already tested" prompt when run without a TTY.
 * Version __5.1.1__ (__27/04/2022__):
   * print a warning message when an "ORA-12519 - TNS:no appropriate service handler found" occured. This error can be triggered by the database server (listener) when too many connections have been established (when bruteforcing credentials for example). In this case, __--sleep__ option should be used (e.g. *--sleep 0.2*).
 * Version __5.1__ (__12/03/2021__):
-  * new option in _all_ module: __--nmap-file__ for loading all Oracle databases from a nmap XML outpout file
+  * new option in _all_ module: __--nmap-file__ for loading all Oracle databases from a nmap XML output file
   * new option in _all_ module: __-l__ for loading all targets from a text file (ip:port or ip on each line) 
   * In _all_ module, a TCP connection is tested on each target before to start ODAT tests now. __--timeout-tcp-check__ can be used to manage timeout value.
   * In _all_ module, a test is done on each target now for checking if the TNS listener is well configured. This test is done after TCP connection test.
   * new global option: __--client-driver__. Allows to set the client name for database connection (__client_driver__ from __V$SESSION_CONNECT_INFO__). 
-    Useful for applications whose end-users are not aware cx_Oracle is being. used. By default, 'sql*plus' now.
+    Useful for applications whose end-users are not aware cx_Oracle is being used. By default, 'sql*plus' now.
   * ODAT accepts a __sqlnet.ora__ file now. A default file is in __conf/__. The timeout TCP & OUTBOUND (TNS) connection is set to 60 seconds by default now.  
 * Version __5.0__ (__08/02/2021__):
   * Important new module: __Service Name Guesser__, for searching valid Service Names. Specific module named __*snguesser*__ and integrated in *all* module too. By default, *all* module searches all valid Service Names now after searching SIDs. SIDs can be identical to Service Name. When a Service Name is found but not a SID, Service Name can be used as a SID for connection.
-  * __--basic-info__ option in _search_ module for getting some basic technical information about the database/instance. It gets Service Name, SID, databases, Oracle Database Vault status, Java status, hostname, ip address of the server, password policy, current system pivileges, current roles, pathches (when >= 12c and user is privileged), etc. Requires high pivileges for very interesting information (e.g. password policy & lock status).
+  * __--basic-info__ option in _search_ module for getting some basic technical information about the database/instance. It gets Service Name, SID, databases, Oracle Database Vault status, Java status, hostname, IP address of the server, password policy, current system privileges, current roles, patches (when >= 12c and user is privileged), etc. Requires high privileges for very interesting information (e.g. password policy & lock status).
   * Reverse shell implemented in _DbmsScheduler_ module when the target is Windows. Starts a minimal http server, makes the Oracle Database download the powershell code and executes it remotely. The user has an interactive PS shell. Downloaded file is removed automatically.
   * _--make-download_ option implemented in _DbmsScheduler_ in order to make download a Windows target a script/binary file.
   * Bug fix in output in _DbmsScheduler_ module (_printOSCmdOutput()_).
@@ -257,7 +313,7 @@ Changelog
     * False positive in tnspoison module
     * Sometimes, impossible to get version from VSNNUM
   * Improvements:
-    * Performence improvements when you bruteforce accounts.
+    * Performance improvements when you bruteforce accounts.
     * Option for connection with a TNS Connection String
     * New trivial credentials in accounts file
     * Better read file method in dbmsLob module (thx to omair2084)
@@ -277,7 +333,7 @@ Changelog
   * Better help menu
   * [__WIKI__ pages](https://github.com/quentinhardy/odat/wiki) in the ODAT repository
 * Version __2.1__ (__04/03/2016__) :
-  * A new module (_cve_) for exploiting some CVE (Common Vulnerabilities and Exposures). CVE-2012-3137 (perhaps this number, I'm not sure...) implemented at the moment: A user authenticated can modify all tables who can select even if he can't modify them normally (no ALTER privilege).
+  * A new module (_cve_) for exploiting some CVE (Common Vulnerabilities and Exposures). CVE-2012-3137 (perhaps this number, I'm not sure...) implemented at the moment: An authenticated user can modify any table they can select from, even without the normal ALTER privilege.
   * new option (__--accounts-files__) for remote authentication attack which uses 2 distinct files: a login list and password list.
   * Print 10g passwords for oclHashcat compatibility.
   * bug fixes (listening with __nc__).
@@ -285,7 +341,7 @@ Changelog
   * A new module (_privesc_) for using system privileges of an Oracle user (e.g. CREATE ANY PROCEDURE) in order to gain privileged access (i.e. DBA). System privileges that can be used by ODAT in this version:
     * CREATE ANY PROCEDURE: execution of arbitrary requests with APEX_040200's privileges (e.g. modification of Oracle users' passwords)
     * CREATE PROCEDURE and EXECUTE ANY PROCEDURE: execution of arbitrary requests as SYS (e.g. gives DBA role to a user)
-    * CREATE ANY TRIGER (and CREATE PROCEDURE): execution of arbitrary requests as SYS (e.g. gives DBA role to a user)
+    * CREATE ANY TRIGGER (and CREATE PROCEDURE): execution of arbitrary requests as SYS (e.g. gives DBA role to a user)
     * ANALYZE ANY (and CREATE PROCEDURE): execution of arbitrary requests as SYS (e.g. gives DBA role to a user)
     * CREATE ANY INDEX (and CREATE PROCEDURE): execution of arbitrary requests as SYS (e.g. gives DBA role to a user)
   * The module _privesc_ can be used to get all system privileges and roles granted. It shows system privileges that can be used to gain privileged access.
@@ -307,7 +363,7 @@ Changelog
   * add the *tnscmd* module to get TNS *alias*, database *version* (thanks to VSNNUM) and TNS *status*
   * bug fix: name server can be given to the *-s* option
 * Version __1.2__ (__08/08/2014__) : 
-  * add the *SMB* module to capture a SMB authentication
+  * add the *SMB* module to capture an SMB authentication
   * add an option (*SHOW_SQL_REQUESTS_IN_VERBOSE_MODE*) in *Constants.py* to show SQL requests sent to the database server
 * Version __1.1__ (__28/07/2014__) : 
   * add the *DBMS_LOB* module useful in order to download files stored on a remote server through Oracle Database.

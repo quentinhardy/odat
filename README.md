@@ -86,6 +86,7 @@ Thanks to ODAT, you can:
       * attack by dictionary on sessions
   * the [__CVE-2012-????__](https://twitter.com/gokhanatil/status/595853921479991297): An authenticated user can modify any table they can select from, even without the normal ALTER privilege. 
   * the [__CVE-2012-1675__](http://seclists.org/fulldisclosure/2012/Apr/204) (aka TNS poisoning attack)
+  * the [__CVE-2010-0867__](https://nvd.nist.gov/vuln/detail/CVE-2010-0867): a `CREATE SESSION`-only user escalates to DBA by running PL/SQL as SYS via `DBMS_JAVA.SET_OUTPUT_TO_JAVA` (Oracle 11g before the April 2010 CPU)
 * __search in column names__ thanks to the *search* module:
   * search a pattern (ex: password) in column names
 * __dump/extract table data__ thanks to the *search* module:

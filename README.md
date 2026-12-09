@@ -3,8 +3,9 @@
 | __quentin.hardy@protonmail.com__ |
 | __quentin.hardy@bt.com__         |
 
-ODAT 
-====
+<p align="center">
+  <img src="./pictures/ODAT_Logo.png" alt="ODAT" width="420">
+</p>
 
 Current Version : __6.0.0 (09/12/2026)__
 

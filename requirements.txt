@@ -3,7 +3,7 @@
 #     python3 -m pip install -r requirements.txt
 
 # --- Required ---
-oracledb>=2.0.0          # python-oracledb (replaces cx_Oracle); thick mode by default
+oracledb>=2.5.0          # python-oracledb (replaces cx_Oracle); 2.5+ supports PROGRAM/MACHINE/OSUSER in Thin mode
 pycryptodome>=3.0.0      # provides the 'Crypto' module (replaces pycrypto)
 passlib>=1.7.0           # Oracle password hashing (CVE_XXXX_YYYY module)
 python-libnmap>=0.7.0    # NmapParser, for the --nmap-file option

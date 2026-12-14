@@ -833,6 +833,14 @@ def main():
 		sys.stdout = Tee(sys.stdout, args['outputFile'])
 	configureLogging(args)
 	args['print'] = Output(args)
+	if args.get('process') is not None:
+		logging.warning(
+			"--process=%s was requested, but python-oracledb does not provide a "
+			"supported way to override V$SESSION.PROCESS; Oracle will record the "
+			"real client process identifier.",
+			args['process']
+		)
+		args['_process_warning_shown'] = True
 	#Start the good function
 	if 'auditType' in args and (args['auditType']=='unwrapper' or args['auditType']=='clean'):
 		pass

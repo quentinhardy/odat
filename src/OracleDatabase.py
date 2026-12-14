@@ -90,6 +90,8 @@ class OracleDatabase:
                 'password': self.args['dbPassword'],
                 'dsn': self.args['dsn']
             }
+            if self.args.get('client-driver') is not None:
+                connect_kwargs['driver_name'] = self.args['client-driver']
             connect_kwargs.update(mode)
 
             # python-oracledb 2.5+ can set these V$SESSION client fields

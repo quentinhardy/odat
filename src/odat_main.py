@@ -839,11 +839,12 @@ def main():
 		# PROGRAM/MACHINE/OSUSER are python-oracledb Thin-mode connection
 		# parameters. Do not initialize Oracle Client libraries here, because
 		# init_oracle_client() would permanently switch this process to Thick mode.
+		oracledb.defaults.config_dir = cfgPath
 		logging.info(
 			"PROGRAM/MACHINE/OSUSER metadata requested: using python-oracledb Thin mode"
 		)
 		logging.debug(
-			"Thin mode requires Oracle Database 12.1 or later; conf directory: {0}".format(cfgPath)
+			"Thin mode requires Oracle Database 12.1 or later; config_dir={0}".format(cfgPath)
 		)
 	else:
 		try:

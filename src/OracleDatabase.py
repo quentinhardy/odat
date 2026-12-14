@@ -85,7 +85,39 @@ class OracleDatabase:
             elif self.args['SYSOPER'] == True :
                 logging.debug("Connecting as SYSOPER to the database")
                 mode = {'mode': oracledb.SYSOPER}
-            self.args['dbcon'] = oracledb.connect(user=self.args['dbUser'], password=self.args['dbPassword'], dsn=self.args['dsn'], **mode)
+            connect_kwargs = {
+                'user': self.args['dbUser'],
+                'password': self.args['dbPassword'],
+                'dsn': self.args['dsn']
+            }
+            if self.args.get('client-driver') is not None:
+                connect_kwargs['driver_name'] = self.args['client-driver']
+            connect_kwargs.update(mode)
+
+            # python-oracledb 2.5+ can set these V$SESSION client fields
+            # when using Thin mode. Only pass values explicitly requested by
+            # the user so the driver's normal defaults remain unchanged.
+            for metadata_key in ('program', 'machine', 'osuser'):
+                metadata_value = self.args.get(metadata_key)
+                if metadata_value is not None:
+                    connect_kwargs[metadata_key] = metadata_value
+
+            requested_process = self.args.get('process')
+            if requested_process is not None and not self.args.get('_process_warning_shown', False):
+                logging.warning(
+                    "--process=%s was requested, but python-oracledb does not "
+                    "provide a supported way to override V$SESSION.PROCESS; "
+                    "Oracle will record the real client process identifier.",
+                    requested_process
+                )
+                self.args['_process_warning_shown'] = True
+
+            self.args['dbcon'] = oracledb.connect(**connect_kwargs)
+
+            module_name = self.args.get('module')
+            if module_name is not None:
+                self.args['dbcon'].module = module_name
+
             self.args['dbcon'].autocommit = True
             if self.remoteOS == '' or self.oracleDatabaseversion=='' : self.loadInformationRemoteDatabase()
             return True

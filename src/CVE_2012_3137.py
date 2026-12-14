@@ -113,7 +113,21 @@ class CVE_2012_3137 ():
 		connString = odc.__generateConnectionString__(username=user, password="aaaa")
 		try:
 			logging.debug("Connecting with {0}".format(connString))
-			oracledb.connect(user=odc.args['dbUser'], password=odc.args['dbPassword'], dsn=odc.args['dsn'])
+			connect_kwargs = {
+				'user': odc.args['dbUser'],
+				'password': odc.args['dbPassword'],
+				'dsn': odc.args['dsn']
+			}
+			if odc.args.get('client-driver') is not None:
+				connect_kwargs['driver_name'] = odc.args['client-driver']
+			for metadata_key in ('program', 'machine', 'osuser'):
+				metadata_value = odc.args.get(metadata_key)
+				if metadata_value is not None:
+					connect_kwargs[metadata_key] = metadata_value
+			conn = oracledb.connect(**connect_kwargs)
+			if odc.args.get('module') is not None:
+				conn.module = odc.args['module']
+			conn.close()
 		except Exception as e:
 			logging.debug("Of course, impossible to connect: {0}".format(e))
 

@@ -482,6 +482,11 @@ def main():
 	PPconnection.add_argument('-P', dest='password', required=False, default=None, help='Oracle password')
 	PPconnection.add_argument('-d', dest='sid', required=False, default=None, help='Oracle System ID (SID)')
 	PPconnection.add_argument('-n', dest='serviceName', required=False, default=None, help='Oracle Service Name')
+	PPconnection.add_argument('--program', dest='program', required=False, default=None, help='set the client PROGRAM value recorded in V$SESSION (forces python-oracledb Thin mode)')
+	PPconnection.add_argument('--machine', dest='machine', required=False, default=None, help='set the client MACHINE value recorded in V$SESSION (forces python-oracledb Thin mode)')
+	PPconnection.add_argument('--osuser', dest='osuser', required=False, default=None, help='set the client OSUSER value recorded in V$SESSION (forces python-oracledb Thin mode)')
+	PPconnection.add_argument('--process', dest='process', required=False, default=None, help='requested client PROCESS value; python-oracledb cannot override V$SESSION.PROCESS, so this value is informational only')
+	PPconnection.add_argument('--module', dest='module', required=False, default=None, help='set the application MODULE value recorded in V$SESSION after connecting')
 	PPconnection.add_argument('--client-driver', dest='client-driver', required=False, default="SQL*PLUS", help='Set client driver name (default: %(default)s)')
 	PPconnection.add_argument('--sysdba', dest='SYSDBA', action='store_true', default=False, help='connection as SYSDBA')
 	PPconnection.add_argument('--sysoper', dest='SYSOPER', action='store_true', default=False, help='connection as SYSOPER')
@@ -648,6 +653,12 @@ def main():
 	PPstealRemotePass.add_argument('-n', dest='serviceName', required=False, default=None, help='Service Name')
 	PPstealRemotePass.add_argument('-U', dest='user', required=False, help='Valid Oracle username')
 	PPstealRemotePass.add_argument('-P', dest='password', required=False, default=None, help='Valid Oracle password')
+	PPstealRemotePass.add_argument('--program', dest='program', required=False, default=None, help='set the client PROGRAM value recorded in V$SESSION (forces python-oracledb Thin mode)')
+	PPstealRemotePass.add_argument('--machine', dest='machine', required=False, default=None, help='set the client MACHINE value recorded in V$SESSION (forces python-oracledb Thin mode)')
+	PPstealRemotePass.add_argument('--osuser', dest='osuser', required=False, default=None, help='set the client OSUSER value recorded in V$SESSION (forces python-oracledb Thin mode)')
+	PPstealRemotePass.add_argument('--process', dest='process', required=False, default=None, help='requested client PROCESS value; python-oracledb cannot override V$SESSION.PROCESS, so this value is informational only')
+	PPstealRemotePass.add_argument('--module', dest='module', required=False, default=None, help='set the application MODULE value recorded in V$SESSION after connecting')
+	PPstealRemotePass.add_argument('--client-driver', dest='client-driver', required=False, default="SQL*PLUS", help='Set client driver name (default: %(default)s)')
 	PPstealRemotePass.add_argument('--get-all-passwords',dest='get-all-passwords',action='store_true',default=None,required=False,help='get all hashed passwords thanks to the user/password list')
 	PPstealRemotePass.add_argument('--decrypt-sessions',dest='decrypt-sessions',nargs=2,metavar=('sessionFile','pwdFile'),default=None,required=False,help='decrypt sessions stored in a file')	
 	PPstealRemotePass.add_argument('--user-list',dest='user-list',required=False,metavar="FILE",default=DEFAULT_ACCOUNT_FILE,help='file containing Oracle credentials (default: %(default)s)')	
@@ -822,20 +833,41 @@ def main():
 		sys.stdout = Tee(sys.stdout, args['outputFile'])
 	configureLogging(args)
 	args['print'] = Output(args)
+	if args.get('process') is not None:
+		logging.warning(
+			"--process=%s was requested, but python-oracledb does not provide a "
+			"supported way to override V$SESSION.PROCESS; Oracle will record the "
+			"real client process identifier.",
+			args['process']
+		)
+		args['_process_warning_shown'] = True
 	#Start the good function
 	if 'auditType' in args and (args['auditType']=='unwrapper' or args['auditType']=='clean'):
 		pass
 	else:
 		if ipOrNameServerHasBeenGiven(args) == False :
 			return EXIT_MISS_ARGUMENT
-	try:
-		cfgPath = str(Path("./conf/").resolve())
-		logging.info(f"Using this folder as TNS_ADMIN env var : {cfgPath}")
-		oracledb.init_oracle_client(config_dir=cfgPath, driver_name=args['client-driver'], error_url= "")
-		logging.info("python-oracledb is well configured according to parameters (thick mode)")
-		logging.debug("Oracle Client Version: {0}".format(oracledb.clientversion()))
-	except Exception as e:
-		logging.error("Impossible to load local configuration files in conf/ and to set driver_name: {0}".format(str(e)))
+	cfgPath = str(Path("./conf/").resolve())
+	thin_metadata_requested = any(args.get(k) is not None for k in ('program', 'machine', 'osuser'))
+	if thin_metadata_requested:
+		# PROGRAM/MACHINE/OSUSER are python-oracledb Thin-mode connection
+		# parameters. Do not initialize Oracle Client libraries here, because
+		# init_oracle_client() would permanently switch this process to Thick mode.
+		oracledb.defaults.config_dir = cfgPath
+		logging.info(
+			"PROGRAM/MACHINE/OSUSER metadata requested: using python-oracledb Thin mode"
+		)
+		logging.debug(
+			"Thin mode requires Oracle Database 12.1 or later; config_dir={0}".format(cfgPath)
+		)
+	else:
+		try:
+			logging.info(f"Using this folder as TNS_ADMIN env var : {cfgPath}")
+			oracledb.init_oracle_client(config_dir=cfgPath, driver_name=args['client-driver'], error_url= "")
+			logging.info("python-oracledb is well configured according to parameters (thick mode)")
+			logging.debug("Oracle Client Version: {0}".format(oracledb.clientversion()))
+		except Exception as e:
+			logging.error("Impossible to load local configuration files in conf/ and to set driver_name: {0}".format(str(e)))
 	logging.debug("python-oracledb Version: {0}".format(oracledb.version))
 	msg = '[+] Target: {0}:{1}'.format(args['server'], args['port'])
 	if args.get('sid') is not None:

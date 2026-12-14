@@ -101,13 +101,14 @@ class OracleDatabase:
                     connect_kwargs[metadata_key] = metadata_value
 
             requested_process = self.args.get('process')
-            if requested_process is not None:
+            if requested_process is not None and not self.args.get('_process_warning_shown', False):
                 logging.warning(
                     "--process=%s was requested, but python-oracledb does not "
                     "provide a supported way to override V$SESSION.PROCESS; "
                     "Oracle will record the real client process identifier.",
                     requested_process
                 )
+                self.args['_process_warning_shown'] = True
 
             self.args['dbcon'] = oracledb.connect(**connect_kwargs)
 

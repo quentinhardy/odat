@@ -833,14 +833,26 @@ def main():
 	else:
 		if ipOrNameServerHasBeenGiven(args) == False :
 			return EXIT_MISS_ARGUMENT
-	try:
-		cfgPath = str(Path("./conf/").resolve())
-		logging.info(f"Using this folder as TNS_ADMIN env var : {cfgPath}")
-		oracledb.init_oracle_client(config_dir=cfgPath, driver_name=args['client-driver'], error_url= "")
-		logging.info("python-oracledb is well configured according to parameters (thick mode)")
-		logging.debug("Oracle Client Version: {0}".format(oracledb.clientversion()))
-	except Exception as e:
-		logging.error("Impossible to load local configuration files in conf/ and to set driver_name: {0}".format(str(e)))
+	cfgPath = str(Path("./conf/").resolve())
+	thin_metadata_requested = any(args.get(k) is not None for k in ('program', 'machine', 'osuser'))
+	if thin_metadata_requested:
+		# PROGRAM/MACHINE/OSUSER are python-oracledb Thin-mode connection
+		# parameters. Do not initialize Oracle Client libraries here, because
+		# init_oracle_client() would permanently switch this process to Thick mode.
+		logging.info(
+			"PROGRAM/MACHINE/OSUSER metadata requested: using python-oracledb Thin mode"
+		)
+		logging.debug(
+			"Thin mode requires Oracle Database 12.1 or later; conf directory: {0}".format(cfgPath)
+		)
+	else:
+		try:
+			logging.info(f"Using this folder as TNS_ADMIN env var : {cfgPath}")
+			oracledb.init_oracle_client(config_dir=cfgPath, driver_name=args['client-driver'], error_url= "")
+			logging.info("python-oracledb is well configured according to parameters (thick mode)")
+			logging.debug("Oracle Client Version: {0}".format(oracledb.clientversion()))
+		except Exception as e:
+			logging.error("Impossible to load local configuration files in conf/ and to set driver_name: {0}".format(str(e)))
 	logging.debug("python-oracledb Version: {0}".format(oracledb.version))
 	msg = '[+] Target: {0}:{1}'.format(args['server'], args['port'])
 	if args.get('sid') is not None:

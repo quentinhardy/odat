@@ -648,6 +648,7 @@ def main():
 	PPstealRemotePass.add_argument('-n', dest='serviceName', required=False, default=None, help='Service Name')
 	PPstealRemotePass.add_argument('-U', dest='user', required=False, help='Valid Oracle username')
 	PPstealRemotePass.add_argument('-P', dest='password', required=False, default=None, help='Valid Oracle password')
+	PPstealRemotePass.add_argument('--client-driver', dest='client-driver', required=False, default="SQL*PLUS", help='Set client driver name (default: %(default)s)')
 	PPstealRemotePass.add_argument('--get-all-passwords',dest='get-all-passwords',action='store_true',default=None,required=False,help='get all hashed passwords thanks to the user/password list')
 	PPstealRemotePass.add_argument('--decrypt-sessions',dest='decrypt-sessions',nargs=2,metavar=('sessionFile','pwdFile'),default=None,required=False,help='decrypt sessions stored in a file')	
 	PPstealRemotePass.add_argument('--user-list',dest='user-list',required=False,metavar="FILE",default=DEFAULT_ACCOUNT_FILE,help='file containing Oracle credentials (default: %(default)s)')	

@@ -42,6 +42,7 @@ class ServiceNameGuesser (OracleDatabase):
 									"ORA-12516", #listener cannot find available handler
 									"ORA-12519", #no appropriate service handler
 									"ORA-12520", #no handler for requested server type
+									"DPY-6005", #python-oracledb Thin mode: cannot connect (bad service name, no listener, refused or timeout). A valid service returns ORA-01017, never DPY-6005, so this never hides a real service name
 									]
 
 	def getValidServiceNames(self):

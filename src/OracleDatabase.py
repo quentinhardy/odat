@@ -46,6 +46,9 @@ class OracleDatabase:
         self.ERROR_NOT_SYSDBA = "ORA-28009: "
         self.ERROR_INSUFF_PRIV_CONN = "ORA-01031: "
         self.ERROR_CONN_IMPOSS = "ORA-12541: "
+        self.ERROR_CONN_REFUSED_THIN = "Connection refused" #python-oracledb Thin mode, closed port (no listener). Thick mode returns ORA-12541 instead
+        self.ERROR_VERIFIER_THIN = "DPY-3015" #Thin mode: account password verifier (e.g. old 10G/11G) not supported; retry in Thick mode
+        self.ERROR_DBVERSION_THIN = "DPY-3010" #Thin mode: database version too old (before 12.1); retry in Thick mode
         self.ERROR_XML_DB_SECU_NOT_INST = "ORA-24248: "
         self.ERROR_UNABLE_TO_ACQUIRE_ENV = "Unable to acquire Oracle environment handle"
         self.ERROR_NOT_CONNECTED = "ORA-03114: "
@@ -111,7 +114,13 @@ class OracleDatabase:
             if self.remoteOS == '' or self.oracleDatabaseversion=='' : self.loadInformationRemoteDatabase()
             return True
         except Exception as e:
-            if self.ERROR_CONN_IMPOSS in str(e) or self.ERROR_UNABLE_TO_ACQUIRE_ENV in str(e):
+            #Thin-mode specific hints (only reachable when --thin is used): make the two common
+            #Thin limitations actionable instead of showing a raw DPY-* error.
+            if self.ERROR_VERIFIER_THIN in str(e):
+                logging.critical("DPY-3015: Thin mode cannot handle this account's password verifier (common for SYS and older 11g/12c accounts). Retry WITHOUT --thin (Thick mode) to authenticate.")
+            elif self.ERROR_DBVERSION_THIN in str(e):
+                logging.critical("DPY-3010: this database version is too old for Thin mode (needs Oracle 12.1+). Retry WITHOUT --thin (Thick mode).")
+            if self.ERROR_CONN_IMPOSS in str(e) or self.ERROR_UNABLE_TO_ACQUIRE_ENV in str(e) or self.ERROR_CONN_REFUSED_THIN in str(e):
                 logging.critical("Impossible to connect to the remost host")
                 exit(EXIT_BAD_CONNECTION)
             elif self.ERROR_NOT_SYSDBA in str(e): 

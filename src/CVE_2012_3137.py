@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-import logging, string, re, sys
+import logging, string, re, sys, socket
 from Utils import execSystemCmd, checkOptionsGivenByTheUser, anAccountIsGiven, getSIDorServiceName
 from OracleDatabase import OracleDatabase
 from time import sleep
@@ -102,7 +102,10 @@ class CVE_2012_3137 ():
 						return True
 			return False
 		self.__resetSessionKeyValueAndSalt__()
-		scapyall.sniff(filter="tcp and host {0} and port {1}".format(ip,port), count=self.MAX_PACKET_TO_CAPTURE, timeout=self.TIMEOUT, stop_filter=customAction,store=False)
+		ip = socket.gethostbyname(ip) #packets contain the IP address, not the hostname
+		iface = scapyall.conf.route.route(ip)[0] #interface used to reach the target (not always the default one, e.g. VM or VPN)
+		logging.debug("Sniffing on the {0} interface".format(iface))
+		scapyall.sniff(iface=iface, filter="tcp and host {0} and port {1}".format(ip,port), count=self.MAX_PACKET_TO_CAPTURE, timeout=self.TIMEOUT, stop_filter=customAction,store=False)
 		return sessionKey, salt
 
 	def __try_to_connect__(self, user):

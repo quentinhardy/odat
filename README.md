@@ -7,7 +7,7 @@
   <img src="./pictures/ODAT_Logo.png" alt="ODAT" width="420">
 </p>
 
-Current Version : __6.0.0 (09/12/2026)__
+Current Version : __6.1.0 (30/12/2026)__
 
 __ODAT__ (Oracle Database Attacking Tool) is an open source __penetration testing__ tool that tests the security of __Oracle Databases remotely__.
 
@@ -235,6 +235,14 @@ Docs and examples are on the [__WIKI__](https://github.com/quentinhardy/odat/wik
 
 Changelog
 ====
+* Version __6.1.0__ (__30/12/2026__):
+  * __python-oracledb Thin mode__ (`--thin`): connect in pure Python, without the Oracle Instant Client (requires Oracle Database 12.1+). __Thick mode__ stays the __default__.
+  * __Session metadata spoofing__: new `--program`, `--machine`, `--osuser` (__Thin mode only__) and `--module` (Thick and Thin) to control the client identity recorded in `V$SESSION`. Thx to @mytv86446 for idea.
+  * __`conf/odat.conf`__: optional default configuration file for the options above and for `thin` __only__ (precedence: command line > `odat.conf` > built-in default).
+  * __Thin-mode error handling__: `sidguesser` / `snguesser` no longer report false positives on `DPY-6005` (closed port, unreachable host, unknown SID/service); actionable hints added for `DPY-3015` (password verifier unsupported in Thin mode) and `DPY-3010` (database too old for Thin).
+  * __`stealremotepwds`__: added the missing `--client-driver` option (without it the module silently fell back to Thin mode).
+  * __CVE-2012-3137__ (`stealremotepwds`): sniff on the network interface that actually reaches the target, fixing empty captures when the target is reached through a VM/VPN interface.
+  * `--thin` regression tests added to `testAllOdatModules.sh`.
 * Version __6.0.0__ (__09/12/2026__):
   * all source modules moved into `src/`, with a thin `odat.py` launcher kept in the root.
   * __Python 3 / modern stack__: 

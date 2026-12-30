@@ -100,6 +100,11 @@ Thanks to ODAT, you can:
 * get __system privileges__ and __roles granted__. It is possible to get privileges and roles of roles granted also
 * get __basic technical information__ about the database/instance thanks to the *search* module (`--basic-info`): version, Service Name, SID, databases, Oracle Database Vault status, Java status, hostname, IP address, password policy, current privileges and roles, installed patches, etc.
 * execute arbitrary SELECT requests (aka minimal sql shell)
+* __connect without the Oracle Instant Client__ using pure-Python __Thin mode__ (`--thin`, requires Oracle Database 12.1+)
+* __spoof the client identity recorded in `V$SESSION`__ (to blend in / evade detection) using:
+  * `--program`, `--machine`, `--osuser` (Thin mode only)
+  * `--module` (Thick and Thin mode)
+  * defaults can be set once in `conf/odat.conf`
 
 This list is not exhaustive.
 
@@ -232,6 +237,34 @@ Docs and examples
 ====
 
 Docs and examples are on the [__WIKI__](https://github.com/quentinhardy/odat/wiki) 
+
+Connecting to a database
+====
+
+A connection to a database is defined by four independent choices:
+
+* __Driver mode__:
+  * __Thick__ (default): uses the Oracle Instant Client libraries. Supports old and new database versions.
+  * __Thin__ (`--thin`): pure Python, no Instant Client needed, but requires Oracle Database 12.1+.
+* __Target identifier__:
+  * `-d SID`: connect by System ID (the CDB instance).
+  * `-n SERVICE_NAME`: connect by Service Name (usually a PDB in multitenant databases).
+  * `-t`: build a full TNS connection string instead of `host:port/instance`.
+* __Privilege level__: normal (default), `--sysdba`, or `--sysoper`.
+* __Client identity recorded in `V$SESSION`__: `--client-driver`, and (Thin mode) `--program` / `--machine` / `--osuser`, plus `--module` (both modes). These can be set once in `conf/odat.conf`.
+
+Examples:
+```bash
+# Thick (default), connect to a PDB by service name
+python3 odat.py all -s 1.2.3.4 -p 1521 -n ORCLPDB1 -U system -P password
+
+# As SYSDBA, by SID
+python3 odat.py all -s 1.2.3.4 -p 1521 -d ORCLCDB -U sys -P password --sysdba
+
+# Thin mode (no Instant Client) with a spoofed client identity
+python3 odat.py all -s 1.2.3.4 -p 1521 -n ORCLPDB1 -U system -P password \
+  --thin --program sqlplus --machine APPSRV01 --osuser oracle
+```
 
 Changelog
 ====

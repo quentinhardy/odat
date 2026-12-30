@@ -108,6 +108,18 @@ tests=( "$ODATBIN all -s $SERVER"
 	"$ODATBIN tnspoison -s $SERVER -d $SID --test-module"
 	"$ODATBIN userlikepwd -s $SERVER -d $SID -U $USER -P $PASSWORD --run"
 	"$ODATBIN unwrapper -s $SERVER -d $SID -U $USER -P $PASSWORD --test-module"
+	# --- Thin mode (python-oracledb, no Instant Client; requires Oracle Database 12.1+) ---
+	# These exercise the --thin code path and the session-metadata options. They will fail to
+	# connect against databases older than 12.1 (expected: Thin mode does not support them).
+	"$ODATBIN all -s $SERVER -d $SID -U $USER -P $PASSWORD --thin"
+	"$ODATBIN privesc -s $SERVER -d $SID -U $USER -P $PASSWORD --get-privs --thin"
+	# PROGRAM/MACHINE/OSUSER spoofing is only effective in Thin mode:
+	"$ODATBIN privesc -s $SERVER -d $SID -U $USER -P $PASSWORD --get-privs --thin --program sqlplus --machine APPSRV01 --osuser oracle --module 'SQL Developer'"
+	# --module also applies in Thick mode:
+	"$ODATBIN privesc -s $SERVER -d $SID -U $USER -P $PASSWORD --get-privs --module 'SQL Developer'"
+	# sidguesser/snguesser in Thin mode (DPY-* errors instead of ORA-/TNS-):
+	"$ODATBIN sidguesser -s $SERVER --sids-file=./resources/sids.txt --thin"
+	"$ODATBIN snguesser -s $SERVER --service-name-file=./resources/sids.txt --thin"
       )
 
 function isGoodReturnValue {

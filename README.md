@@ -235,7 +235,7 @@ Docs and examples are on the [__WIKI__](https://github.com/quentinhardy/odat/wik
 
 Changelog
 ====
-* Version __6.0.0__ (__09/10/2026__):
+* Version __6.0.0__ (__09/12/2026__):
   * all source modules moved into `src/`, with a thin `odat.py` launcher kept in the root.
   * __Python 3 / modern stack__: 
       * runs on __python-oracledb__ (thick mode by default) instead of the unmaintained _cx_Oracle_

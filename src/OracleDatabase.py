@@ -9,6 +9,22 @@ from time import sleep
 from sys import exit
 from Constants import *
 
+def addSessionMetadata(args, connect_kwargs):
+    '''
+    Add client session metadata to an oracledb.connect() kwargs dict, according to args.
+    PROGRAM/MACHINE/OSUSER are only supported by python-oracledb in Thin mode, so they are
+    added only when args['thin'] is True. The client driver name is set here in Thin mode
+    (in Thick mode it is set once by init_oracle_client()). Returns connect_kwargs.
+    '''
+    if args.get('thin') == True:
+        if args.get('client-driver') is not None:
+            connect_kwargs['driver_name'] = args['client-driver']
+        for key in ('program', 'machine', 'osuser'):
+            value = args.get(key)
+            if value is not None:
+                connect_kwargs[key] = value
+    return connect_kwargs
+
 class OracleDatabase:
     '''
     '''
@@ -85,7 +101,12 @@ class OracleDatabase:
             elif self.args['SYSOPER'] == True :
                 logging.debug("Connecting as SYSOPER to the database")
                 mode = {'mode': oracledb.SYSOPER}
-            self.args['dbcon'] = oracledb.connect(user=self.args['dbUser'], password=self.args['dbPassword'], dsn=self.args['dsn'], **mode)
+            connect_kwargs = {'user': self.args['dbUser'], 'password': self.args['dbPassword'], 'dsn': self.args['dsn']}
+            connect_kwargs.update(mode)
+            addSessionMetadata(self.args, connect_kwargs)
+            self.args['dbcon'] = oracledb.connect(**connect_kwargs)
+            if self.args.get('module') is not None:
+                self.args['dbcon'].module = self.args['module']
             self.args['dbcon'].autocommit = True
             if self.remoteOS == '' or self.oracleDatabaseversion=='' : self.loadInformationRemoteDatabase()
             return True

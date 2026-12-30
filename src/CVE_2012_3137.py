@@ -3,7 +3,7 @@
 
 import logging, string, re, sys, socket
 from Utils import execSystemCmd, checkOptionsGivenByTheUser, anAccountIsGiven, getSIDorServiceName
-from OracleDatabase import OracleDatabase
+from OracleDatabase import OracleDatabase, addSessionMetadata
 from time import sleep
 import hashlib
 from Crypto.Cipher import AES
@@ -116,7 +116,9 @@ class CVE_2012_3137 ():
 		connString = odc.__generateConnectionString__(username=user, password="aaaa")
 		try:
 			logging.debug("Connecting with {0}".format(connString))
-			oracledb.connect(user=odc.args['dbUser'], password=odc.args['dbPassword'], dsn=odc.args['dsn'])
+			connect_kwargs = {'user': odc.args['dbUser'], 'password': odc.args['dbPassword'], 'dsn': odc.args['dsn']}
+			addSessionMetadata(odc.args, connect_kwargs)
+			oracledb.connect(**connect_kwargs)
 		except Exception as e:
 			logging.debug("Of course, impossible to connect: {0}".format(e))
 

@@ -424,10 +424,57 @@ def runAllAuthenticatedModules(args, username, password, sid=None, serviceName=N
 	cve.testAll()
 	return True
 
+def loadDefaultConfig(confDir):
+	'''
+	Read default options from conf/odat.conf ([session] section), if the file exists.
+	Returns a dict (possibly empty). Command-line options always take precedence over these.
+	Recognised keys: thin (bool), program, machine, osuser, module, client-driver (client_driver).
+	'''
+	import configparser
+	conf = {}
+	path = os.path.join(confDir, 'odat.conf')
+	if os.path.isfile(path) == False:
+		return conf
+	cp = configparser.ConfigParser(interpolation=None)
+	try:
+		cp.read(path)
+	except Exception as e:
+		logging.warning("Impossible to read the {0} configuration file: {1}".format(path, e))
+		return conf
+	if cp.has_section('session') == False:
+		return conf
+	for key in ('program', 'machine', 'osuser', 'module', 'client-driver'):
+		for variant in (key, key.replace('-', '_')):
+			if cp.has_option('session', variant):
+				value = cp.get('session', variant).strip()
+				if value != '':
+					conf[key] = value
+				break
+	if cp.has_option('session', 'thin'):
+		try:
+			conf['thin'] = cp.getboolean('session', 'thin')
+		except ValueError:
+			logging.warning("Invalid boolean for 'thin' in {0}, ignored".format(path))
+	logging.debug("Defaults loaded from {0}: {1}".format(path, conf))
+	return conf
+
+def applyConfigDefaults(args, fileConf):
+	'''
+	Merge odat.conf defaults into args with precedence: command-line > odat.conf > built-in default.
+	Also resolves the final boolean args['thin'] and the client-driver fallback (SQL*PLUS).
+	'''
+	for key in ('program', 'machine', 'osuser', 'module'):
+		if args.get(key) is None and key in fileConf:
+			args[key] = fileConf[key]
+	if args.get('client-driver') is None:
+		args['client-driver'] = fileConf.get('client-driver', 'SQL*PLUS')
+	args['thin'] = bool(args.get('thin')) or bool(fileConf.get('thin', False))
+	return args
+
 def configureLogging(args):
 	'''
 	Configure le logging
-	'''	
+	'''
 	logformatNoColor = "%(asctime)s %(levelname)-3s -: %(message)s"
 	logformatColor   = "%(bg_black)s%(asctime)s%(reset)s %(log_color)s%(levelname)-3s%(reset)s %(bold_black)s-:%(reset)s %(log_color)s%(message)s%(reset)s"#%(bold_black)s%(name)s:%(reset)s
 	datefmt = "%H:%M:%S"
@@ -473,6 +520,7 @@ def main():
 	PPoptional.add_argument('-v', dest='verbose', action='count', default=0, help='enable verbosity (-vv for more)')
 	PPoptional.add_argument('--sleep', dest='timeSleep', required=False, type=float, default=DEFAULT_TIME_SLEEP, help='time sleep between each test or request (default: %(default)s)')
 	PPoptional.add_argument('--encoding', dest='encoding', required=False, default=DEFAULT_ENCODING, help='output encoding (default: %(default)s)')
+	PPoptional.add_argument('--thin', dest='thin', action='store_true', default=False, help='use python-oracledb Thin mode (pure Python, no Instant Client; needs Oracle 12.1+). Required to spoof --program/--machine/--osuser')
 	#1.1- Parent parser: connection options
 	PPconnection = argparse.ArgumentParser(add_help=False,formatter_class=myFormatterClass)
 	PPconnection._optionals.title = "connection options"
@@ -482,7 +530,11 @@ def main():
 	PPconnection.add_argument('-P', dest='password', required=False, default=None, help='Oracle password')
 	PPconnection.add_argument('-d', dest='sid', required=False, default=None, help='Oracle System ID (SID)')
 	PPconnection.add_argument('-n', dest='serviceName', required=False, default=None, help='Oracle Service Name')
-	PPconnection.add_argument('--client-driver', dest='client-driver', required=False, default="SQL*PLUS", help='Set client driver name (default: %(default)s)')
+	PPconnection.add_argument('--program', dest='program', required=False, default=None, help='client PROGRAM recorded in V$SESSION (Thin mode only, see --thin)')
+	PPconnection.add_argument('--machine', dest='machine', required=False, default=None, help='client MACHINE recorded in V$SESSION (Thin mode only, see --thin)')
+	PPconnection.add_argument('--osuser', dest='osuser', required=False, default=None, help='client OSUSER recorded in V$SESSION (Thin mode only, see --thin)')
+	PPconnection.add_argument('--module', dest='module', required=False, default=None, help='application MODULE recorded in V$SESSION (Thick and Thin mode)')
+	PPconnection.add_argument('--client-driver', dest='client-driver', required=False, default=None, help='Set client driver name (default: SQL*PLUS, or odat.conf)')
 	PPconnection.add_argument('--sysdba', dest='SYSDBA', action='store_true', default=False, help='connection as SYSDBA')
 	PPconnection.add_argument('--sysoper', dest='SYSOPER', action='store_true', default=False, help='connection as SYSOPER')
 	#1.2- Parent parser: output options
@@ -648,7 +700,11 @@ def main():
 	PPstealRemotePass.add_argument('-n', dest='serviceName', required=False, default=None, help='Service Name')
 	PPstealRemotePass.add_argument('-U', dest='user', required=False, help='Valid Oracle username')
 	PPstealRemotePass.add_argument('-P', dest='password', required=False, default=None, help='Valid Oracle password')
-	PPstealRemotePass.add_argument('--client-driver', dest='client-driver', required=False, default="SQL*PLUS", help='Set client driver name (default: %(default)s)')
+	PPstealRemotePass.add_argument('--program', dest='program', required=False, default=None, help='client PROGRAM recorded in V$SESSION (Thin mode only, see --thin)')
+	PPstealRemotePass.add_argument('--machine', dest='machine', required=False, default=None, help='client MACHINE recorded in V$SESSION (Thin mode only, see --thin)')
+	PPstealRemotePass.add_argument('--osuser', dest='osuser', required=False, default=None, help='client OSUSER recorded in V$SESSION (Thin mode only, see --thin)')
+	PPstealRemotePass.add_argument('--module', dest='module', required=False, default=None, help='application MODULE recorded in V$SESSION (Thick and Thin mode)')
+	PPstealRemotePass.add_argument('--client-driver', dest='client-driver', required=False, default=None, help='Set client driver name (default: SQL*PLUS, or odat.conf)')
 	PPstealRemotePass.add_argument('--get-all-passwords',dest='get-all-passwords',action='store_true',default=None,required=False,help='get all hashed passwords thanks to the user/password list')
 	PPstealRemotePass.add_argument('--decrypt-sessions',dest='decrypt-sessions',nargs=2,metavar=('sessionFile','pwdFile'),default=None,required=False,help='decrypt sessions stored in a file')	
 	PPstealRemotePass.add_argument('--user-list',dest='user-list',required=False,metavar="FILE",default=DEFAULT_ACCOUNT_FILE,help='file containing Oracle credentials (default: %(default)s)')	
@@ -829,14 +885,28 @@ def main():
 	else:
 		if ipOrNameServerHasBeenGiven(args) == False :
 			return EXIT_MISS_ARGUMENT
-	try:
-		cfgPath = str(Path("./conf/").resolve())
-		logging.info(f"Using this folder as TNS_ADMIN env var : {cfgPath}")
-		oracledb.init_oracle_client(config_dir=cfgPath, driver_name=args['client-driver'], error_url= "")
-		logging.info("python-oracledb is well configured according to parameters (thick mode)")
-		logging.debug("Oracle Client Version: {0}".format(oracledb.clientversion()))
-	except Exception as e:
-		logging.error("Impossible to load local configuration files in conf/ and to set driver_name: {0}".format(str(e)))
+	cfgPath = str(Path("./conf/").resolve())
+	applyConfigDefaults(args, loadDefaultConfig(cfgPath))
+	#Session metadata spoofing (PROGRAM/MACHINE/OSUSER) is only supported by python-oracledb Thin mode.
+	if args['thin'] == False:
+		ignored = [k for k in ('program', 'machine', 'osuser') if args.get(k) is not None]
+		if ignored != []:
+			logging.warning("Option(s) {0} need Thin mode and are ignored in Thick mode; add --thin to apply them.".format(', '.join('--' + k for k in ignored)))
+	if args['thin'] == True:
+		#Thin mode: pure Python, no Instant Client. Do NOT call init_oracle_client() here, because
+		#it would permanently switch this process to Thick mode. Network files in conf/ are still used
+		#via defaults.config_dir. Thin mode requires Oracle Database 12.1 or later.
+		oracledb.defaults.config_dir = cfgPath
+		logging.info("Using python-oracledb Thin mode (no Instant Client); config_dir: {0}".format(cfgPath))
+		logging.debug("Thin mode requires Oracle Database 12.1 or later")
+	else:
+		try:
+			logging.info(f"Using this folder as TNS_ADMIN env var : {cfgPath}")
+			oracledb.init_oracle_client(config_dir=cfgPath, driver_name=args['client-driver'], error_url= "")
+			logging.info("python-oracledb is well configured according to parameters (thick mode)")
+			logging.debug("Oracle Client Version: {0}".format(oracledb.clientversion()))
+		except Exception as e:
+			logging.error("Impossible to load local configuration files in conf/ and to set driver_name: {0}".format(str(e)))
 	logging.debug("python-oracledb Version: {0}".format(oracledb.version))
 	msg = '[+] Target: {0}:{1}'.format(args['server'], args['port'])
 	if args.get('sid') is not None:

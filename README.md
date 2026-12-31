@@ -145,11 +145,13 @@ git submodule init
 git submodule update
 ```
 
-* Get instant client basic, sdk (devel) and sqlplus from the Oracle web site:
+* Important notice:
+  * __Thick mode (Instant Client):__ if you need to reach old database servers or want a single standalone that connects to any version, pick the client from the _oldest_ target you must reach: the __11.2 Instant Client__ connects back to 9i (9.2), a __12.1__ client back to 10g R2 (10.2), while recent clients (12.2 / 18c / 19c / 21c / 23ai) only connect back to 11.2+. For modern targets, any recent Instant Client works.
+  * __Thin mode (no Instant Client):__ alternatively, run ODAT with `--thin` for a pure-Python connection that needs no Instant Client at all (requires Oracle Database 12.1+). Handy for the standalone too, since nothing extra has to be bundled.
+
+* Get instant client basic, sdk (devel) and sqlplus from the Oracle website:
   * X64: http://www.oracle.com/technetwork/topics/linuxx86-64soft-092277.html
   * X86: http://www.oracle.com/technetwork/topics/linuxsoft-082809.html
-  
-* For the moment (03/2021), Oracle Database instant client version 11.2 is the best version if you want to generate the ODAT standalone with pyinstaller. For using the ODAT development version, the last version of the Oracle client can be used (e.g. version 19).
 
 * Install *python3-dev*, *alien* and *libaio1* package (for sqlplus):
 ```bash

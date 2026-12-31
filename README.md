@@ -210,14 +210,6 @@ pip3 install -r requirements.txt
 > because the `odat.py` shebang points at the system Python and would otherwise bypass the venv
 > (this is the usual cause of `ModuleNotFoundError: No module named 'Crypto'`).
 
-Or install them one by one (equivalent to the file above):
-```bash
-sudo apt-get install python3-scapy
-sudo pip3 install oracledb pycryptodome passlib python-libnmap openpyxl colorlog termcolor
-sudo pip3 install argcomplete && sudo activate-global-python-argcomplete
-```
-`scapy`, `colorlog`, `termcolor` and `argcomplete` are optional (ODAT runs without them and the related features degrade gracefully); `oracledb`, `pycryptodome`, `passlib`, `python-libnmap` and `openpyxl` are required.
-
 * Download and install the __development__ version of pyinstaller (http://www.pyinstaller.org/) for python 3.
 ```bash
 python setup.py install
